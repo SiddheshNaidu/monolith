@@ -929,49 +929,82 @@ vec4 evaluateIntro(vec2 p, vec2 uvCell, vec2 cellIdx, float aspect, float t) {
     vec2 relLocal = relHole / bhScale;
     float distLocal = length(relLocal);
 
-    // Grows clearly visible at bottom-right; feeds & brightens as letters enter; tightens at white-hole burst
+    // Grows clearly visible at bottom-right; feeds & brightens; tightens with brief pre-burst pinch (5C)
     float rH = mix(0.08, 0.24, smoothstep(0.0, 0.42, bh)) * mix(1.0, 1.16, smoothstep(0.45, 0.95, bh));
-    rH *= mix(1.0, 0.72, smoothstep(0.25, 0.95, rise));
+    rH *= mix(1.0, 0.72, smoothstep(0.20, 0.88, rise));
+    rH *= 1.0 - 0.16 * smoothstep(0.92, 1.0, rise);
 
-    // Tilted equatorial accretion disk with accelerating Keplerian spin
-    vec2 diskP = rot2(-0.26 + rise * 0.32) * relLocal;
-    diskP.y *= mix(3.1, 2.3, rise);
+    // Tilted equatorial accretion disk with EXPONENTIAL relativistic quasar spin-up (zero wobble!)
+    float tiltAngle = -0.26 + rise * 0.34;
+    vec2 axisLocal = rot2(tiltAngle) * relLocal;
+    vec2 diskP = axisLocal;
+    diskP.y *= mix(3.1, 1.95, rise);
     float rDisk = length(diskP);
     float angleDisk = atan(diskP.y, diskP.x);
 
-    float omega = (2.4 * spinRate) / pow(max(rDisk, 0.14), 1.32);
-    float swirl = angleDisk - t * omega - log(max(rDisk, 0.07)) * (6.8 + rise * 5.0);
-    float filaments = 0.52 + 0.48 * sin(swirl * 3.0) * 0.65 +
-                      0.45 * vnoise3(vec3(cos(swirl) * 2.2, sin(swirl) * 2.2, rDisk * 4.5 - t * spinRate * 0.4));
+    // 5A (0..0.54): MAD spin-up; 5B (0.54..1.0): sustained critical angular momentum
+    float spinAccel = pow(rise, 2.45);
+    float spinPhase = t * 2.6 + spinAccel * 68.0;
+    float tightSpiral = mix(6.8, 22.0, pow(rise, 1.7));
+    float omega = spinPhase / pow(max(rDisk, 0.16), 1.18);
+    float swirl = angleDisk - omega - log(max(rDisk, 0.06)) * tightSpiral;
+    float filaments = 0.48 + 0.52 * sin(swirl * 3.0) * 0.68 +
+                      0.48 * vnoise3(vec3(cos(swirl) * 2.4, sin(swirl) * 2.4, rDisk * 4.5 - spinPhase * 0.22));
+    // MAD choke stroboscopic flicker intensifies during sustained jet hold before detonation
+    float critFlicker = mix(1.0, 0.68 + 0.32 * sin(spinPhase * 1.48), smoothstep(0.54, 1.0, rise));
 
-    float diskInner = smoothstep(rH * 0.92, rH * 1.16, rDisk);
-    float diskOuter = 1.0 - smoothstep(0.54, 1.05 + rise * 0.18, rDisk);
+    float diskInner = smoothstep(rH * 0.88, rH * 1.14, rDisk);
+    float diskOuter = 1.0 - smoothstep(0.54, 1.05 + rise * 0.28, rDisk);
     float diskMask = diskInner * diskOuter;
 
-    // Relativistic Doppler beaming (brighter orange-amber approaching side)
-    float doppler = clamp(0.72 - diskP.x * 0.76, 0.32, 1.34);
-    float frontBelt = diskMask * filaments * doppler * (1.0 + rise * 0.35);
+    // Relativistic Doppler beaming (approaching edge visibly brighter & hotter)
+    float doppler = clamp(0.72 - diskP.x * (0.76 + rise * 0.50), 0.28, 1.56);
+    float frontBelt = diskMask * filaments * doppler * (1.0 + rise * 0.72) * critFlicker;
 
     // Bent gravitational-lensing photon arcs wrapping over top & under bottom
-    float ringBand = exp(-pow((distLocal - rH * 1.12) / 0.048, 2.0));
+    float ringBand = exp(-pow((distLocal - rH * 1.10) / mix(0.048, 0.034, rise), 2.0));
     float arcAngle = atan(relLocal.y, relLocal.x);
     float lensingWeight = 0.58 + 0.42 * smoothstep(-0.35, 0.85, sin(arcAngle));
-    float photonRing = ringBand * (0.75 + 0.25 * sin(arcAngle * 2.0 - t * 3.5 * spinRate)) * lensingWeight;
+    float photonRing = ringBand * (0.72 + 0.28 * sin(arcAngle * 2.0 - spinPhase * 1.8)) * lensingWeight * (1.0 + rise * 0.50);
+
+    // 5B: Recollimation shock pinch -> current-driven m=1 Kink Instability whip -> end-light fracture
+    float jetEnv = smoothstep(0.38, 0.62, rise) * (1.0 - smoothstep(0.18, 0.68, burst));
+    float kinkEnv = smoothstep(0.50, 1.0, rise);
+    float jetY = abs(axisLocal.y);
+    // Recollimation squeeze narrows the mid-jet before the tips blow out sideways
+    float recollimPinch = 1.0 - 0.34 * exp(-pow((jetY - rH * 1.45) / 0.16, 2.0)) * smoothstep(0.35, 0.72, rise);
+    float jetWidth = mix(0.036, 0.128, clamp(jetY * 0.58, 0.0, 1.0)) * recollimPinch;
+    // Wild erratic m=1 corkscrew whip grows exponentially toward the polar ends
+    float kinkAmp = (0.018 + pow(kinkEnv, 1.75) * 0.21) * smoothstep(rH * 0.85, rH + 0.55, jetY);
+    float helixOffset = (
+      sin(jetY * 18.0 - spinPhase * 2.2) +
+      0.52 * kinkEnv * sin(jetY * 31.0 + spinPhase * 3.1)
+    ) * kinkAmp;
+    float jetDistX = axisLocal.x - helixOffset;
+    float jetBeam = exp(-pow(jetDistX / max(jetWidth, 0.02), 2.0)) *
+                    smoothstep(rH * 0.64, rH * 1.02, jetY) *
+                    exp(-max(0.0, jetY - rH) * mix(1.42, 0.42, rise));
+    // Bright recollimation shock knots riding outward + chaotic fracture near unstable polar tips
+    float plasmaKnots = 0.52 + 0.72 * pow(max(0.0, sin(jetY * 9.5 - spinPhase * 1.95)), 4.0);
+    float endNoise = vnoise3(vec3(jetDistX * 14.0, jetY * 10.0 - spinPhase * 0.45, kinkEnv * 3.2));
+    float endFracture = mix(1.0, 0.35 + 0.95 * step(0.34, endNoise), kinkEnv * smoothstep(rH * 1.2, rH * 2.6, jetY));
+    float polarJets = jetBeam * plasmaKnots * endFracture * jetEnv * (1.28 + kinkEnv * 0.42);
 
     // Inner razor edge grazing the void shadow
-    float innerEdge = exp(-pow((distLocal - rH * 1.01) / 0.02, 2.0)) * 1.05;
+    float innerEdge = exp(-pow((distLocal - rH * 1.01) / 0.02, 2.0)) * (1.05 + rise * 0.45);
 
-    float bhCombined = max(frontBelt, max(photonRing, innerEdge));
+    float bhCombined = max(max(frontBelt, max(photonRing, innerEdge)), polarJets);
 
-    // Pitch-void dark shadow inside event horizon during BH phase; flips BLAZING WHITE in white-hole phase!
+    // Keep dark event-horizon shadow intact (NO smooth white-hole crossfade!) until reconnection blowout snaps it open
     float insideHorizon = step(distLocal, rH * 0.94);
     float frontBeltOver = step(0.32, frontBelt) * step(relLocal.y, 0.05);
-    float voidMask = 1.0 - insideHorizon * (1.0 - frontBeltOver) * (1.0 - whiten);
-    float whiteCore = insideHorizon * whiten * (1.0 - distLocal / max(rH, 0.01) * 0.35) * 1.15;
+    float snapFlash = smoothstep(0.0, 0.24, burst) * (1.0 - smoothstep(0.24, 0.85, burst));
+    float voidMask = 1.0 - insideHorizon * (1.0 - frontBeltOver) * (1.0 - snapFlash);
+    float coreFlash = insideHorizon * snapFlash * (1.0 - distLocal / max(rH, 0.01) * 0.25) * 1.35;
 
-    float bhLuma = clamp(max(bhCombined * voidMask, whiteCore) * holeActive * 1.18, 0.0, 1.0);
-    // Thermal heat: ember (0.38) -> crimson (0.62) -> orange (0.82) -> hot cream (0.94) -> pure white (1.0)
-    float bhHeat = clamp(0.40 + bhCombined * 0.46 + doppler * 0.14 * diskMask + whiten * 0.48, 0.0, 1.0);
+    float bhLuma = clamp(max(bhCombined * voidMask, coreFlash) * holeActive * (1.18 + rise * 0.26), 0.0, 1.0);
+    // Thermal heat: ember -> crimson -> orange -> hot cream -> pure white only on fractured knots & reconnection snap
+    float bhHeat = clamp(0.40 + bhCombined * 0.44 + doppler * 0.14 * diskMask + polarJets * 0.38 + snapFlash * 0.55, 0.0, 1.0);
 
     // Ensure the black hole's pitch-void shadow visibly cuts cleanly over background/letters
     if (insideHorizon > 0.5 && whiten < 0.25 && frontBeltOver < 0.5 && holeActive > 0.3) {

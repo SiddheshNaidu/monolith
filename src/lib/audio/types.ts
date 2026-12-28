@@ -3,6 +3,7 @@ export type IntroAudioCue =
   | 'letterBurp'
   | 'crimsonSweep'
   | 'matrixOut'
+  | 'quasarInstability'
   | 'whiteHoleErupt'
   | 'magnetPull'
   | 'crystalLock';

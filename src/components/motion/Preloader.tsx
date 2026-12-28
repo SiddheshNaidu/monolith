@@ -261,13 +261,13 @@ export function Preloader({
             },
             4.68,
           )
-          // Act 5 (6.80s -> 8.15s): Keep UI hidden so text never overlays animation; BH rises -> white hole
+          // Act 5A+5B (6.80s -> 12.40s): Extended 5.6s quasar spin-up + recollimation pinch + violent m=1 kink instability
           .to(
             state,
             {
               bhRise: 1,
-              duration: 1.35,
-              ease: 'power2.inOut',
+              duration: 5.6,
+              ease: 'power1.in',
               onUpdate: () => {
                 pushIntro();
                 updateBlackHoleTensionRef.current(
@@ -279,12 +279,19 @@ export function Preloader({
             },
             6.8,
           )
-          // Act 6 (8.15s -> 9.10s): White hole erupts filling entire laptop viewport edge-to-edge
+          .call(
+            () => {
+              playIntroCueRef.current('quasarInstability');
+            },
+            [],
+            9.55,
+          )
+          // Act 6 (12.40s -> 13.70s): Magnetic reconnection blowout — zero white-hole crossfade!
           .to(
             state,
             {
               whiteHoleBurst: 1,
-              duration: 0.95,
+              duration: 1.3,
               ease: 'power2.out',
               onStart: () => {
                 playIntroCueRef.current('whiteHoleErupt');
@@ -298,9 +305,9 @@ export function Preloader({
                 );
               },
             },
-            8.15,
+            12.4,
           )
-          // Act 7 (9.10s -> 10.75s): Dipole iron-filings pull merges everything into Hero 3D Crystal Monolith
+          // Act 7 (13.70s -> 15.35s): Dipole iron-filings pull merges everything into Hero 3D Crystal Monolith
           .to(
             state,
             {
@@ -312,7 +319,7 @@ export function Preloader({
               },
               onUpdate: pushIntro,
             },
-            9.1,
+            13.7,
           )
           .call(
             () => {
@@ -322,7 +329,7 @@ export function Preloader({
               silenceIntroTensionRef.current();
             },
             [],
-            10.45,
+            15.05,
           );
       });
     });

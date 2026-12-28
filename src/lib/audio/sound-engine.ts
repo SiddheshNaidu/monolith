@@ -31,6 +31,10 @@ interface DroneNodes {
   readonly subOsc: OscillatorNode;
   readonly harmonicOsc: OscillatorNode;
   readonly gritOsc: OscillatorNode;
+  readonly lfoOsc: OscillatorNode;
+  readonly lfoFilterDepth: GainNode;
+  readonly lfoGainDepth: GainNode;
+  readonly chopGain: GainNode;
   readonly harmonicGain: GainNode;
   readonly gritGain: GainNode;
   readonly windSource: AudioBufferSourceNode;
@@ -329,6 +333,20 @@ export function createSoundEngine(
     const windGain = audioCtx.createGain();
     windGain.gain.value = 0.0;
 
+    // Relativistic quasar pulsar LFO (2.6Hz -> 28Hz spinning chop modulating filter & amplitude)
+    const lfoOsc = audioCtx.createOscillator();
+    lfoOsc.type = 'sine';
+    lfoOsc.frequency.value = 2.6;
+
+    const lfoFilterDepth = audioCtx.createGain();
+    lfoFilterDepth.gain.value = 140;
+
+    const lfoGainDepth = audioCtx.createGain();
+    lfoGainDepth.gain.value = 0.0;
+
+    const chopGain = audioCtx.createGain();
+    chopGain.gain.value = 1.0;
+
     const output = audioCtx.createGain();
     output.gain.value = 0;
 
@@ -337,23 +355,35 @@ export function createSoundEngine(
     harmonicGain.connect(filter);
     gritOsc.connect(gritGain);
     gritGain.connect(filter);
-    filter.connect(output);
+    filter.connect(chopGain);
 
     windSource.connect(windFilter);
     windFilter.connect(windGain);
-    windGain.connect(output);
+    windGain.connect(chopGain);
 
+    // Route spinning pulsar LFO to BOTH windFilter cutoff and chopGain amplitude
+    lfoOsc.connect(lfoFilterDepth);
+    lfoFilterDepth.connect(windFilter.frequency);
+    lfoOsc.connect(lfoGainDepth);
+    lfoGainDepth.connect(chopGain.gain);
+
+    chopGain.connect(output);
     output.connect(bus);
 
     subOsc.start();
     harmonicOsc.start();
     gritOsc.start();
     windSource.start();
+    lfoOsc.start();
 
     drone = {
       subOsc,
       harmonicOsc,
       gritOsc,
+      lfoOsc,
+      lfoFilterDepth,
+      lfoGainDepth,
+      chopGain,
       harmonicGain,
       gritGain,
       windSource,
@@ -372,12 +402,17 @@ export function createSoundEngine(
       drone.harmonicOsc.stop();
       drone.gritOsc.stop();
       drone.windSource.stop();
+      drone.lfoOsc.stop();
     } catch {
       // Oscillator may already be stopped
     }
     drone.subOsc.disconnect();
     drone.harmonicOsc.disconnect();
     drone.gritOsc.disconnect();
+    drone.lfoOsc.disconnect();
+    drone.lfoFilterDepth.disconnect();
+    drone.lfoGainDepth.disconnect();
+    drone.chopGain.disconnect();
     drone.harmonicGain.disconnect();
     drone.gritGain.disconnect();
     drone.windSource.disconnect();
@@ -834,45 +869,126 @@ export function createSoundEngine(
         return;
       }
 
+      case 'quasarInstability': {
+        // Stuttering m=1 kink-instability magnetic crackle + erratic peak-in-peak whip snaps
+        const snaps = 20;
+        let offset = 0;
+        for (let i = 0; i < snaps; i += 1) {
+          const ratio = i / (snaps - 1);
+          const jitter = ((i * 37) % 11) / 11;
+          const gap = 0.19 - ratio * 0.125 + jitter * 0.032;
+          const crackFreq = 1200 + ratio * 2400 + jitter * 650;
+          const crackGain = 0.065 + ratio * 0.11;
+          scheduleNoiseBurst(
+            audioCtx,
+            highPass,
+            shortNoiseBuffer,
+            t + offset,
+            0.022 + jitter * 0.018,
+            'bandpass',
+            crackFreq,
+            crackFreq * 0.65,
+            4.8,
+            crackGain,
+            0.004,
+            (i * 0.023) % 0.14,
+          );
+          if (i % 3 === 0) {
+            scheduleTone(
+              audioCtx,
+              highPass,
+              'triangle',
+              t + offset,
+              0.045,
+              320 + ratio * 420 + jitter * 140,
+              180 + ratio * 220,
+              crackGain * 0.52,
+              0.006,
+            );
+          }
+          offset += gap;
+        }
+        return;
+      }
+
       case 'whiteHoleErupt': {
-        // Explosive airy burst + warm architectural chord bloom
+        // Zero-click 3-layer magnetic reconnection blowout:
+        // 1) Expanding sub-shockwave (soft 32ms bloom attack prevents compressor click!)
+        scheduleTone(audioCtx, highPass, 'sine', t, 1.15, 135, 38, 0.34, 0.032);
+
+        // 2) Wide sweeping LOWPASS plasma roar (replaces thin 2800Hz bandpass click!)
         scheduleNoiseBurst(
           audioCtx,
           highPass,
           longNoiseBuffer,
           t,
-          0.85,
-          'bandpass',
-          2400,
-          380,
-          0.85,
-          0.34,
-          0.01,
+          1.6,
+          'lowpass',
+          1200,
+          220,
+          1.0,
+          0.32,
+          0.04,
           0.04,
         );
-        scheduleTone(audioCtx, highPass, 'sine', t, 0.36, 165, 58, 0.34, 0.006);
 
+        // 3) Airy high-frequency dispersal shimmer tail
+        scheduleNoiseBurst(
+          audioCtx,
+          highPass,
+          longNoiseBuffer,
+          t + 0.04,
+          1.8,
+          'highpass',
+          1800,
+          1200,
+          0.7,
+          0.1,
+          0.06,
+          0.22,
+        );
+
+        // Fermi-style high-energy photon burst spark cascade
+        const photons = 14;
+        for (let i = 0; i < photons; i += 1) {
+          const ratio = i / (photons - 1);
+          const pTime = t + 0.06 + i * (0.048 + ratio * 0.032);
+          const pFreq = 2900 - ratio * 1550 + ((i * 19) % 7) * 90;
+          scheduleTone(
+            audioCtx,
+            highPass,
+            'sine',
+            pTime,
+            0.095,
+            pFreq,
+            pFreq * 0.92,
+            0.055 * (1 - ratio * 0.48),
+            0.006,
+          );
+        }
+
+        // Smooth architectural chord afterglow
         const chordFilter = audioCtx.createBiquadFilter();
         chordFilter.type = 'lowpass';
-        chordFilter.frequency.setValueAtTime(2200, t);
-        chordFilter.frequency.exponentialRampToValueAtTime(420, t + 1.35);
-        chordFilter.Q.value = 0.9;
+        chordFilter.frequency.setValueAtTime(1900, t);
+        chordFilter.frequency.exponentialRampToValueAtTime(340, t + 1.8);
+        chordFilter.Q.value = 0.85;
         chordFilter.connect(highPass);
 
         const freqs: readonly number[] = [220, 329.63, 493.88, 554.37];
-        const gains: readonly number[] = [0.16, 0.12, 0.088, 0.06];
+        const gains: readonly number[] = [0.15, 0.11, 0.08, 0.055];
         for (let i = 0; i < freqs.length; i += 1) {
           const f = freqs[i];
           const g = gains[i];
           if (f !== undefined && g !== undefined) {
-            scheduleTone(audioCtx, chordFilter, 'sine', t + 0.012, 1.35, f, f, g, 0.025);
+            scheduleTone(audioCtx, chordFilter, 'sine', t + 0.02, 1.8, f, f, g, 0.06);
           }
         }
 
         const timerId = window.setTimeout(() => {
           activeTimers.delete(timerId);
           chordFilter.disconnect();
-        }, 1500);
+        }, 2000);
         activeTimers.add(timerId);
         return;
       }
@@ -1011,28 +1127,40 @@ export function createSoundEngine(
     const now = ctx.currentTime;
     if (clampedBurst > 0.65 || clampedBH <= 0.005) {
       if (drone) {
-        drone.output.gain.setTargetAtTime(0, now, 0.06);
+        drone.output.gain.setTargetAtTime(0, now, 0.14);
       }
       return;
     }
 
     const activeDrone = ensureDrone(ctx, highPass);
-    const fundamentalHz = 55 + clampedRise * 27; // 55Hz -> 82Hz
-    const harmonicHz = 110 + clampedRise * 54;   // 110Hz -> 164Hz (laptop-audible!)
-    const gritHz = 165 + clampedRise * 81;       // 165Hz -> 246Hz (upper tension body)
-    const filterHz = 280 + clampedRise * 420;
-    const windHz = 260 + clampedRise * 920;
+    // 5A (0..0.54): Perseus rumble + Hubble optical dynamo; 5B (0.54..1.0): Chandra X-ray shimmer + fast pulsar chop
+    const jetPhase = clamp((clampedRise - 0.5) / 0.5, 0, 1);
+    const accel = Math.pow(clampedRise, 2.2);
+    const fundamentalHz = 55 + accel * 60;                    // 55Hz -> 115Hz (Perseus pressure rumble)
+    const harmonicHz = 110 + accel * 230;                     // 110Hz -> 340Hz (Hubble optical dynamo)
+    const gritHz = 165 + accel * 555 + jetPhase * 120;        // 165Hz -> 840Hz (jet harmonic tension)
+    const filterHz = 280 + accel * 1180 + jetPhase * 420;
+    const windHz = 260 + accel * 2140 + jetPhase * 2000;      // 260Hz -> 4400Hz (Chandra X-ray shimmer!)
+    const windQ = 2.4 + clampedRise * 2.2 + jetPhase * 1.4;   // Sharpens jet resonance during 5B hold
+    const lfoHz = 2.5 + clampedRise * 7.5 + jetPhase * 20.0;  // 2.5Hz -> 10Hz (5A) -> 30Hz (5B)
+    const chopDepth = 0.08 + clampedRise * 0.22 + jetPhase * 0.18;
+    const filterLfoDepth = 120 + clampedRise * 380 + jetPhase * 340;
     const burstFade = clamp(1 - clampedBurst / 0.65, 0, 1);
-    const targetGain = clampedBH * (0.14 + clampedRise * 0.26) * burstFade;
-    const windLevel = clampedBH * (0.12 + clampedRise * 0.28) * burstFade;
+    const targetGain = clampedBH * (0.14 + clampedRise * 0.34) * burstFade;
+    const windLevel = clampedBH * (0.14 + clampedRise * 0.26 + jetPhase * 0.12) * burstFade;
 
-    activeDrone.subOsc.frequency.setTargetAtTime(fundamentalHz, now, 0.06);
-    activeDrone.harmonicOsc.frequency.setTargetAtTime(harmonicHz, now, 0.06);
-    activeDrone.gritOsc.frequency.setTargetAtTime(gritHz, now, 0.06);
-    activeDrone.filter.frequency.setTargetAtTime(filterHz, now, 0.07);
-    activeDrone.windFilter.frequency.setTargetAtTime(windHz, now, 0.07);
-    activeDrone.windGain.gain.setTargetAtTime(windLevel, now, 0.07);
-    activeDrone.output.gain.setTargetAtTime(targetGain, now, 0.07);
+    activeDrone.subOsc.frequency.setTargetAtTime(fundamentalHz, now, 0.05);
+    activeDrone.harmonicOsc.frequency.setTargetAtTime(harmonicHz, now, 0.05);
+    activeDrone.gritOsc.frequency.setTargetAtTime(gritHz, now, 0.05);
+    activeDrone.filter.frequency.setTargetAtTime(filterHz, now, 0.06);
+    activeDrone.windFilter.frequency.setTargetAtTime(windHz, now, 0.05);
+    activeDrone.windFilter.Q.setTargetAtTime(windQ, now, 0.06);
+    activeDrone.lfoOsc.frequency.setTargetAtTime(lfoHz, now, 0.045);
+    activeDrone.lfoFilterDepth.gain.setTargetAtTime(filterLfoDepth * burstFade, now, 0.05);
+    activeDrone.lfoGainDepth.gain.setTargetAtTime(chopDepth * burstFade, now, 0.05);
+    activeDrone.chopGain.gain.setTargetAtTime(1.0 - chopDepth * 0.45 * burstFade, now, 0.05);
+    activeDrone.windGain.gain.setTargetAtTime(windLevel, now, 0.06);
+    activeDrone.output.gain.setTargetAtTime(targetGain, now, 0.055);
   };
 
   const updateMorphSweep = (progress: number, velocity: number): void => {
