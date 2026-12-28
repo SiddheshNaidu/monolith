@@ -1,0 +1,39 @@
+---
+id: LAB-03
+slug: web-app-recon-threat-modeling
+category: SECURITY
+title: Web App Recon & Threat Modeling Checklist
+summary: Repeatable baseline workflow for mapping attack surface, auth boundaries, and client-side exposure.
+date: 2026-12-05
+year: 2026
+draft: true
+tags:
+  - OWASP
+  - Threat Modeling
+  - Recon
+---
+
+> **DRAFT NOTE:** Working technical outline seeded for v1 review. Intended strictly for authorized testing and self-audits.
+
+## 1. Boundary Mapping
+
+Before firing a single request, map every trust boundary:
+
+- Unauthenticated public routes vs. authenticated session routes
+- Third-party embeds, font hosts, analytics scripts, and CDN origins
+- Static assets vs. runtime API handlers and server actions
+
+## 2. Client-Side Surface Review
+
+```text
+[ ] Inspect CSP headers (flag unsafe-eval in prod, overly broad wildcards)
+[ ] Verify X-Frame-Options / frame-ancestors and nosniff headers
+[ ] Audit dangerous HTML sinks, MDX compilation boundaries, and URL schemes
+[ ] Confirm source maps / dev-only debug flags are stripped from production
+```
+
+## 3. Data & Auth Verification
+
+- Check every parameter against strict schema validation before processing.
+- Confirm state-changing routes validate both authentication and resource ownership.
+- Log and rate-limit high-cost endpoints to prevent trivial resource exhaustion.

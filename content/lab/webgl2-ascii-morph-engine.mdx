@@ -1,0 +1,41 @@
+---
+id: LAB-01
+slug: webgl2-ascii-morph-engine
+category: GRAPHICS
+title: Building a 120fps WebGL2 ASCII Morph Engine
+summary: Replacing thousands of DOM glyph nodes with a single-pass fragment shader and DPR-matched texture atlas.
+date: 2026-12-20
+year: 2026
+draft: true
+tags:
+  - WebGL2
+  - GLSL
+  - Performance
+---
+
+> **DRAFT NOTE:** Working technical outline seeded for v1 review. Expand with final shader benchmarks after Phase 2 profiling.
+
+## Why DOM Text Fails at 120fps
+
+Updating thousands of `<span>` or `<pre>` nodes every frame triggers style recalculation, layout, and text shaping on the main thread. Even on fast desktop CPUs, that pipeline drops below 30fps during scroll.
+
+## Single Draw-Call Strategy
+
+Render every cell of the viewport grid inside one full-screen fragment shader:
+
+1. Bake the 10-step density ramp (`` ` . : - = + * # % @ ``) once into an offscreen 2D canvas texture sized to the device pixel ratio.
+2. Compute target luminance per grid cell analytically in GLSL from the active morph field and pointer impulse.
+3. Sample the atlas glyph matching that luminance bucket and tint only high-energy focal nodes in `#D92638`.
+
+```glsl
+// Conceptual lookup into a horizontal 10-glyph sprite atlas
+vec4 sampleGlyph(sampler2D atlas, vec2 cellUv, float luma, float glyphCount) {
+  float idx = floor(clamp(luma, 0.0, 0.999) * glyphCount);
+  vec2 atlasUv = vec2((idx + cellUv.x) / glyphCount, cellUv.y);
+  return texture(atlas, atlasUv);
+}
+```
+
+## Fallback & Reduced Motion
+
+Devices without WebGL2 fall back to a throttled 2D sprite-blit loop at 60% mobile resolution. When `prefers-reduced-motion: reduce` is active, continuous rotation and pointer distortion stop and the active state renders statically.

@@ -1,0 +1,38 @@
+---
+# Copy this file to <slug>.mdx inside content/work/ for v1.1+ red-team / security releases.
+# Files prefixed with "_" or ending in ".example" are ignored by the build loader.
+slug: example-security-tool
+index: "04"
+title: Tool Name
+subtitle: One-line technical description of the security tool or research project.
+year: 2027
+role: Offensive Security & Tooling
+status: shipped
+featured: true
+morphId: packet-flow
+tags:
+  - Offensive Security
+  - Recon
+  - Tooling
+stack:
+  - Python
+  - Go
+  - TypeScript
+placeholderVisual: true
+summary: Concise summary (max 280 chars) describing what surface it tests, how it operates, and why it exists.
+metrics:
+  - label: TARGET
+    value: Web / API
+  - label: FOCUS
+    value: Enumeration
+links:
+  repo: https://github.com/SiddheshNaidu
+---
+
+## Scope & Authorization
+
+Document intended authorized testing scope, assumptions, and explicit non-goals.
+
+## Technical Design
+
+Detail architecture, packet flow, rate-limiting controls, and output format.

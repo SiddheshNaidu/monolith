@@ -1,0 +1,51 @@
+---
+slug: saarthirx
+index: "02"
+title: SaarthiRX
+subtitle: Voice-first healthcare companion for elderly and visually challenged users.
+year: 2026
+role: Product Design & Frontend Engineering
+status: shipped
+featured: true
+morphId: saarthirx
+tags:
+  - Accessibility
+  - Voice UI
+  - Healthcare
+stack:
+  - TypeScript
+  - Web Speech APIs
+  - High-Contrast UI
+placeholderVisual: true
+summary: Engineered for users aged 60–80+ and visually challenged individuals, replacing dense medication interfaces with calm, forgiving voice interaction.
+metrics:
+  - label: AUDIENCE
+    value: 60–80+ / Low Vision
+  - label: INPUT
+    value: Voice-First Flow
+  - label: PRIORITY
+    value: Zero-Clutter UX
+links: {}
+---
+
+{/* TODO: DROP IN SCREENSHOT & URLS (set placeholderVisual: false and add screenshot, repo, demo) */}
+
+## Problem
+
+Most healthcare applications assume sharp eyesight, fast thumb taps, and familiarity with nested menus. For elderly patients and visually challenged users, small contrast ratios, multi-step forms, and silent failure states make basic medication tracking unusable.
+
+## Design Constraints
+
+Every interaction decision followed three non-negotiable rules:
+
+- **Audio before visual chrome:** Critical confirmations and prompts speak clearly before expecting visual scanning.
+- **Forgiving turn-taking:** Pauses, repeated phrasing, and slow speech never abort the active session prematurely.
+- **High-legibility fallback UI:** Large typographic hierarchy, high contrast, and minimal choices per screen when touch input is used.
+
+## Architecture Notes
+
+The frontend isolates audio capture, state confirmation, and visual feedback inside explicit state transitions so spoken prompts never desynchronize from what is shown on screen.
+
+## Next Iteration
+
+Expand multilingual speech support for regional languages and validate reminder flows through structured usability sessions with older adults.

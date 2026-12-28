@@ -1,0 +1,54 @@
+---
+slug: nexus
+index: "01"
+title: NeXus
+subtitle: Citation-grounded RAG platform for heterogeneous document search.
+year: 2026
+role: Frontend & Systems Architecture
+status: shipped
+featured: true
+morphId: nexus
+tags:
+  - RAG
+  - Document Ingestion
+  - Citation Grounding
+stack:
+  - Next.js
+  - TypeScript
+  - Python
+  - Vector Search
+placeholderVisual: true
+summary: Ingests PDF, DOCX, and TXT corpora into a single retrieval index and returns grounded answers linked directly to exact source spans.
+metrics:
+  - label: FORMATS
+    value: PDF / DOCX / TXT
+  - label: GROUNDING
+    value: Span-Level Citations
+  - label: MODE
+    value: Clickable Verification
+links: {}
+---
+
+{/* TODO: DROP IN SCREENSHOT & URLS (set placeholderVisual: false and add screenshot, repo, demo) */}
+
+## Problem
+
+Standard chat wrappers over uploaded documents fail in the exact place engineers care about: traceability. When an answer pulls from a 180-page specification or mixed PDF/DOCX folder, users cannot verify whether a claim is quoted, synthesized, or invented.
+
+## Architecture
+
+NeXus separates ingestion, chunk attribution, and response verification into distinct stages:
+
+1. **Heterogeneous Ingestion:** Parses PDF, DOCX, and TXT inputs while preserving document IDs, page coordinates, and section offsets.
+2. **Scoped Retrieval:** Ranks candidate chunks against the query and passes structured source envelopes to generation rather than raw concatenated text.
+3. **Clickable Citations:** Every factual claim binds to a verifiable source reference so clicking a marker jumps straight to the originating span.
+
+## What Was Built
+
+- Unified document ingestion workflow with deterministic metadata retention.
+- Clean citation inspection surface designed for side-by-side verification without losing reading context.
+- Clear fallback behavior when the indexed corpus does not contain enough evidence to answer.
+
+## Next Iteration
+
+Add automated retrieval evaluation sets (precision/recall per document type) and stricter prompt-injection filtering for untrusted uploaded files.

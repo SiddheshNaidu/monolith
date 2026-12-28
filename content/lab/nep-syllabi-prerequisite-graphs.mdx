@@ -1,0 +1,53 @@
+---
+id: LAB-02
+slug: nep-syllabi-prerequisite-graphs
+category: SYSTEMS
+title: Modeling NEP Syllabi as Directed Prerequisite Graphs
+summary: Structuring flat university PDF modules into cycle-free dependency graphs for bottleneck detection.
+date: 2026-12-12
+year: 2026
+draft: true
+tags:
+  - Graphs
+  - Algorithms
+  - KDG
+---
+
+> **DRAFT NOTE:** Working technical outline seeded for v1 review. Update with concrete syllabus dataset metrics.
+
+## Flat Lists Hide Blocking Concepts
+
+Curriculum documents are written for print: Week 1, Module 2, Unit 3. Learning does not happen strictly linearly. When a graph representation replaces a flat list, two practical questions become computable:
+
+- Which concepts have no unmet prerequisites right now?
+- Which single weak topic blocks the most downstream units?
+
+## Cycle Check Before Mastery Propagation
+
+Any prerequisite graph must be verified as a Directed Acyclic Graph (DAG) before running topological ordering or adaptive sequencing.
+
+```ts
+export interface ConceptNode {
+  readonly id: string;
+  readonly prerequisites: readonly string[];
+  readonly mastery: number; // 0.0 to 1.0
+}
+
+export function getUnlockedFrontier(
+  nodes: readonly ConceptNode[],
+  threshold = 0.75,
+): ConceptNode[] {
+  const mastered = new Set(
+    nodes.filter((n) => n.mastery >= threshold).map((n) => n.id),
+  );
+  return nodes.filter(
+    (n) =>
+      !mastered.has(n.id) &&
+      n.prerequisites.every((req) => mastered.has(req)),
+  );
+}
+```
+
+## Next Step
+
+Score bottleneck impact via downstream reachability count weighted by exam coverage.

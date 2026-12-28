@@ -1,0 +1,52 @@
+---
+slug: kdg
+index: "03"
+title: KDG
+subtitle: Autonomous Knowledge Dependency Graph & adaptive learning engine for Mumbai University NEP syllabi.
+year: 2026
+role: Systems Modeling & Frontend Engineering
+status: active
+featured: true
+morphId: kdg
+tags:
+  - Knowledge Graphs
+  - Adaptive Learning
+  - Systems
+stack:
+  - TypeScript
+  - Graph Algorithms
+  - Next.js
+  - Python
+placeholderVisual: true
+summary: Converts linear university syllabi into directed prerequisite graphs with bottleneck detection and dynamic mastery paths.
+metrics:
+  - label: MODEL
+    value: Directed Acyclic Graph
+  - label: SCOPE
+    value: MU NEP Syllabi
+  - label: OUTPUT
+    value: Mastery Paths
+links: {}
+---
+
+{/* TODO: DROP IN SCREENSHOT & URLS (set placeholderVisual: false and add screenshot, repo, demo) */}
+
+## Problem
+
+University syllabi are published as flat, numbered PDF modules. That ordering hides dependency chains: a student stuck in Module 4 rarely sees that the real gap sits in one unmastered concept back in Module 1.
+
+## Approach
+
+KDG models concepts as nodes and prerequisite relationships as directed edges:
+
+1. **Graph Extraction:** Maps flat syllabus topics into a structured dependency graph while checking for accidental cycles.
+2. **Bottleneck Analytics:** Highlights high out-degree nodes whose mastery unlocks the largest downstream set of topics.
+3. **Adaptive Sequencing:** Computes ordered study paths based on current student mastery instead of fixed calendar order.
+
+## Implementation Notes
+
+Separating graph topology from presentation keeps prerequisite traversal testable without a browser. The UI renders only the active frontier and blocking ancestors so dense curricula stay readable.
+
+## Next Iteration
+
+Add automated regression checks against syllabus revisions and exportable study roadmaps grounded in real exam timelines.
