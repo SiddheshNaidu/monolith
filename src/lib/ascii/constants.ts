@@ -30,7 +30,7 @@ export const ASCII_MORPH_LABELS: Record<AsciiMorphId, string> = {
 export const DEFAULT_ASCII_CONFIG: AsciiEngineConfig = {
   ramp: ASCII_DENSITY_RAMP,
   desktopCellPx: 12, // Target ~8px width x ~12px height (~180-240 cols on 1440-1920px)
-  mobileDensityScale: 0.4, // 60% reduction in total cell count (< 768px)
+  mobileDensityScale: 0.78, // Crisp ~43-48 cols on 360-430px phones while keeping total cells low
   mobileBreakpointPx: 768,
   crimsonBudgetMax: 0.02, // Strictly <= 2% screen budget
   fontRaceTimeoutMs: 650,

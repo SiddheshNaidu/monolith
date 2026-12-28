@@ -179,11 +179,13 @@ vec3 calcCrystalNormal(vec3 p) {
 // Returns vec4(luma, crimsonEnergy, isForeground, edgeHint)
 // ---------------------------------------------------------------------------
 vec4 fieldCrystal3D(vec2 p, float aspect, float t, vec2 ptrOff) {
-  // Position monolith right-of-center (~x = 0.62 of viewport) to frame left hero copy
-  vec2 offsetP = p - vec2(aspect * 0.25, 0.0);
+  // Desktop: right-of-center (~x = 0.62) framing left hero copy.
+  // Mobile portrait (aspect < 0.82): centered and zoomed slightly out so crystal + ring stay fully in viewport.
+  bool isPortrait = aspect < 0.82;
+  vec2 offsetP = p - vec2(isPortrait ? 0.0 : aspect * 0.25, isPortrait ? -0.02 : 0.0);
 
   // Perspective camera with subtle mouse-driven orbit parallax
-  vec3 ro = vec3(0.0, 0.05, 3.05);
+  vec3 ro = vec3(0.0, 0.05, isPortrait ? 4.2 : 3.05);
   vec3 rd = normalize(vec3(offsetP, -1.62));
 
   float yaw = t * 0.34 + ptrOff.x * 0.55;
@@ -545,8 +547,9 @@ vec4 fieldLabGrid(vec2 cellIdx, vec2 p, float t) {
 // 08 // High-Res Sculpted SIDDHESH Wordmark (offscreen mask + finite-diff bevel)
 // ---------------------------------------------------------------------------
 vec4 fieldWordmark3D(vec2 uvCell, vec2 cellIdx, float aspect, float t, vec2 ptrOff) {
-  float drawW = aspect < 0.8 ? 0.98 : 0.92;
-  float maskAspect = aspect < 0.8 ? 2.6 : 4.0;
+  // Leave clean side margins on narrow portrait screens so outer S/H never clip
+  float drawW = aspect < 0.82 ? 0.88 : 0.92;
+  float maskAspect = aspect < 0.82 ? 2.85 : 4.0;
   float drawH = drawW * (aspect / maskAspect);
 
   vec2 centered = uvCell - 0.5 + ptrOff * 0.015;
@@ -582,8 +585,8 @@ vec4 fieldWordmark3D(vec2 uvCell, vec2 cellIdx, float aspect, float t, vec2 ptrO
 // Returns vec4(luma, crimsonOrHeat, isFg, heatMode)
 // ---------------------------------------------------------------------------
 vec4 sampleWordmarkAt(vec2 uvWorld, float aspect, out vec2 outMaskUv, out float outEdge) {
-  float drawW = aspect < 0.8 ? 0.98 : 0.92;
-  float maskAspect = aspect < 0.8 ? 2.6 : 4.0;
+  float drawW = aspect < 0.82 ? 0.88 : 0.92;
+  float maskAspect = aspect < 0.82 ? 2.85 : 4.0;
   float drawH = drawW * (aspect / maskAspect);
 
   vec2 centered = uvWorld - 0.5;
@@ -638,14 +641,23 @@ vec4 evaluateIntro(vec2 p, vec2 uvCell, vec2 cellIdx, float aspect, float t) {
   float burst = clamp(uWhiteHoleBurst, 0.0, 1.0);
   float magnet = clamp(uMagnetPull, 0.0, 1.0);
 
-  // Key spatial anchors
-  vec2 bhStart = vec2(aspect * 0.66, -0.58);     // Clearly visible bottom-right corner
-  vec2 bhApex  = vec2(aspect * 0.25,  0.46);     // Near navbar axis during white-hole spin-up
-  vec2 crystalPos = vec2(aspect * 0.25, 0.0);    // Exact Hero 3D Crystal Monolith center
+  // Responsive spatial anchors & scale (keeps loader fully inside narrow mobile viewports)
+  bool isPortrait = aspect < 0.82;
+  float bhScale = isPortrait ? clamp(aspect * 0.82, 0.36, 0.62) : 1.0;
+
+  vec2 bhStart = isPortrait
+    ? vec2(aspect * 0.34, -0.46)                 // Inside bottom-right corner on mobile
+    : vec2(aspect * 0.66, -0.58);                // Clearly visible bottom-right corner on desktop
+  vec2 bhApex = isPortrait
+    ? vec2(0.0, 0.40)                            // Centered upper axis on mobile
+    : vec2(aspect * 0.25, 0.46);                 // Near navbar axis on desktop
+  vec2 crystalPos = isPortrait
+    ? vec2(0.0, -0.02)                           // Centered Hero crystal on mobile
+    : vec2(aspect * 0.25, 0.0);                  // Right-of-center Hero crystal on desktop
 
   // Wordmark layout width matches sampleWordmarkAt exactly
-  float drawW = aspect < 0.8 ? 0.98 : 0.92;
-  float mobScale = aspect < 0.8 ? 0.56 : 1.0;
+  float drawW = isPortrait ? 0.88 : 0.92;
+  float mobScale = isPortrait ? clamp(aspect * 0.95, 0.42, 0.68) : 1.0;
 
   // Smooth curved trajectory: bottom-right -> up toward navbar -> settle at crystal center
   float arcX = sin(rise * PI) * aspect * 0.08;
@@ -699,19 +711,19 @@ vec4 evaluateIntro(vec2 p, vec2 uvCell, vec2 cellIdx, float aspect, float t) {
         pairIdx == 0 ? 0.04 : -0.04
       );
 
-      // Spread launch origins across the entire top half of the viewport (y: +0.48 .. +1.05)
+      // Spread launch origins across the visible top half of the viewport (clamped safely on mobile)
       float wSeed = hash11(wf * 1.73 + 0.41);
       float laneFrac = (float(letterIdx) + (pairIdx == 0 ? 0.25 : 0.75)) / 8.0;
       float crossFrac = pairIdx == 0 ? laneFrac : (1.0 - laneFrac);
       float orbitTheta = mix(0.08 * PI, 0.92 * PI, clamp(crossFrac + (wSeed - 0.5) * 0.14, 0.04, 0.96));
       vec2 startPos = vec2(
-        cos(orbitTheta) * aspect * 0.96,
-        mix(0.48, 1.05, mix(sin(orbitTheta), wSeed, 0.45))
+        cos(orbitTheta) * aspect * (isPortrait ? 0.84 : 0.96),
+        mix(isPortrait ? 0.36 : 0.48, isPortrait ? 0.80 : 1.05, mix(sin(orbitTheta), wSeed, 0.45))
       );
 
       float bowSign = pairIdx == 0 ? 1.0 : -1.0;
-      float arcAmp = aspect * (0.12 + 0.16 * wSeed) * bowSign;
-      float liftAmp = (0.12 + 0.16 * hash11(wf * 2.31)) * (pairIdx == 0 ? 1.0 : 0.65);
+      float arcAmp = aspect * (0.12 + 0.16 * wSeed) * bowSign * (isPortrait ? 0.72 : 1.0);
+      float liftAmp = (0.12 + 0.16 * hash11(wf * 2.31)) * (pairIdx == 0 ? 1.0 : 0.65) * (isPortrait ? 0.48 : 1.0);
 
       vec2 chord = normalize(target - startPos + vec2(1e-4, 0.0));
       vec2 perp = vec2(-chord.y, chord.x);
@@ -803,7 +815,8 @@ vec4 evaluateIntro(vec2 p, vec2 uvCell, vec2 cellIdx, float aspect, float t) {
       float radialFalloff = exp(-dCenter * dCenter * 3.6);
       float elastic = 1.0 + 0.16 * sin(burp * PI * 2.0);
       float waveMod = 0.78 + 0.22 * cos(dCenter * 8.5 - burp * 11.0);
-      float bulgeScale = max(0.88, 1.0 + burpEnv * 0.34 * radialFalloff * elastic * waveMod);
+      float burpAmp = isPortrait ? 0.14 : 0.34;
+      float bulgeScale = max(0.88, 1.0 + burpEnv * burpAmp * radialFalloff * elastic * waveMod);
       warpedUv = (p / bulgeScale) / vec2(aspect * 2.0, 2.0) + 0.5;
       burpGlow = burpEnv * radialFalloff;
     }
@@ -867,7 +880,7 @@ vec4 evaluateIntro(vec2 p, vec2 uvCell, vec2 cellIdx, float aspect, float t) {
 
       // NO mid-air eraser: every glyph vanishes ONLY at the black hole's event horizon (or final fade on rise)
       float dCorner = length(p - bhStart);
-      float rHorizon = mix(0.08, 0.24, smoothstep(0.0, 0.42, bh));
+      float rHorizon = mix(0.08, 0.24, smoothstep(0.0, 0.42, bh)) * bhScale;
       float horizonCut = smoothstep(rHorizon * 0.82, rHorizon * 1.12, dCorner);
       float endSwallow = 1.0 - smoothstep(0.86, 1.0, bh);
       wmLuma *= mix(1.0, horizonCut, smoothstep(0.06, 0.28, bh)) * endSwallow * (1.0 - smoothstep(0.0, 0.18, rise));
@@ -894,9 +907,9 @@ vec4 evaluateIntro(vec2 p, vec2 uvCell, vec2 cellIdx, float aspect, float t) {
 
   // ---- ACT 2b: Concentric ASCII Ripple Ring Radiating From (0.0, 0.0) ----
   if (burp > 0.01 && burp < 0.99 && bh < 0.08) {
-    float ringRadius = burp * aspect * 0.92;
+    float ringRadius = burp * aspect * (isPortrait ? 0.76 : 0.92);
     float distC = length(p * vec2(1.0, 1.18));
-    float ringWidth = mix(0.052, 0.095, burp) * (aspect < 0.8 ? 0.65 : 1.0);
+    float ringWidth = mix(0.052, 0.095, burp) * (isPortrait ? 0.62 : 1.0);
     float ringEnv = (1.0 - smoothstep(0.55, 1.0, burp)) * smoothstep(0.0, 0.08, burp);
     float ring = exp(-pow((distC - ringRadius) / max(ringWidth, 0.015), 2.0)) * ringEnv;
     float grain = 0.64 + 0.36 * hash21(cellIdx * 1.9 + floor(burp * 18.0));
@@ -912,12 +925,16 @@ vec4 evaluateIntro(vec2 p, vec2 uvCell, vec2 cellIdx, float aspect, float t) {
   // ---- ACT 4-5: Rotating Bottom-Right Black Hole -> Rises to Navbar -> White Hole ----
   float holeActive = smoothstep(0.02, 0.28, bh) * (1.0 - smoothstep(0.28, 0.92, burst));
   if (holeActive > 0.005) {
+    // Work in scaled hole-local coordinates so the full accretion disk stays inside mobile screens
+    vec2 relLocal = relHole / bhScale;
+    float distLocal = length(relLocal);
+
     // Grows clearly visible at bottom-right; feeds & brightens as letters enter; tightens at white-hole burst
     float rH = mix(0.08, 0.24, smoothstep(0.0, 0.42, bh)) * mix(1.0, 1.16, smoothstep(0.45, 0.95, bh));
     rH *= mix(1.0, 0.72, smoothstep(0.25, 0.95, rise));
 
     // Tilted equatorial accretion disk with accelerating Keplerian spin
-    vec2 diskP = rot2(-0.26 + rise * 0.32) * relHole;
+    vec2 diskP = rot2(-0.26 + rise * 0.32) * relLocal;
     diskP.y *= mix(3.1, 2.3, rise);
     float rDisk = length(diskP);
     float angleDisk = atan(diskP.y, diskP.x);
@@ -936,21 +953,21 @@ vec4 evaluateIntro(vec2 p, vec2 uvCell, vec2 cellIdx, float aspect, float t) {
     float frontBelt = diskMask * filaments * doppler * (1.0 + rise * 0.35);
 
     // Bent gravitational-lensing photon arcs wrapping over top & under bottom
-    float ringBand = exp(-pow((distHole - rH * 1.12) / 0.048, 2.0));
-    float arcAngle = atan(relHole.y, relHole.x);
+    float ringBand = exp(-pow((distLocal - rH * 1.12) / 0.048, 2.0));
+    float arcAngle = atan(relLocal.y, relLocal.x);
     float lensingWeight = 0.58 + 0.42 * smoothstep(-0.35, 0.85, sin(arcAngle));
     float photonRing = ringBand * (0.75 + 0.25 * sin(arcAngle * 2.0 - t * 3.5 * spinRate)) * lensingWeight;
 
     // Inner razor edge grazing the void shadow
-    float innerEdge = exp(-pow((distHole - rH * 1.01) / 0.02, 2.0)) * 1.05;
+    float innerEdge = exp(-pow((distLocal - rH * 1.01) / 0.02, 2.0)) * 1.05;
 
     float bhCombined = max(frontBelt, max(photonRing, innerEdge));
 
     // Pitch-void dark shadow inside event horizon during BH phase; flips BLAZING WHITE in white-hole phase!
-    float insideHorizon = step(distHole, rH * 0.94);
-    float frontBeltOver = step(0.32, frontBelt) * step(relHole.y, 0.05);
+    float insideHorizon = step(distLocal, rH * 0.94);
+    float frontBeltOver = step(0.32, frontBelt) * step(relLocal.y, 0.05);
     float voidMask = 1.0 - insideHorizon * (1.0 - frontBeltOver) * (1.0 - whiten);
-    float whiteCore = insideHorizon * whiten * (1.0 - distHole / max(rH, 0.01) * 0.35) * 1.15;
+    float whiteCore = insideHorizon * whiten * (1.0 - distLocal / max(rH, 0.01) * 0.35) * 1.15;
 
     float bhLuma = clamp(max(bhCombined * voidMask, whiteCore) * holeActive * 1.18, 0.0, 1.0);
     // Thermal heat: ember (0.38) -> crimson (0.62) -> orange (0.82) -> hot cream (0.94) -> pure white (1.0)

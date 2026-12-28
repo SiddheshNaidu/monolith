@@ -39,21 +39,31 @@ export function SelectedWorkSection({
       {/* Section Header */}
       <div className="mb-14 flex flex-wrap items-end justify-between gap-6 border-b border-hairline pb-6 lg:mb-20">
         <div>
-          <p className="type-micro text-crimson-text">
-            03 {'//'} SELECTED WORK
-          </p>
+          <AsciiDecodeText
+            as="p"
+            text="03 // SELECTED WORK"
+            trigger="inView"
+            durationMs={520}
+            className="type-micro text-crimson-text"
+          />
           <AsciiDecodeText
             as="h2"
             text="SHIPPED SYSTEMS"
             trigger="inView"
+            delayMs={80}
             durationMs={800}
             className="type-section mt-3 text-ink"
           />
         </div>
 
-        <span className="type-micro tabular-nums text-muted">
-          [{String(projects.length).padStart(2, '0')} CASE STUDIES]
-        </span>
+        <AsciiDecodeText
+          as="span"
+          text={`[${String(projects.length).padStart(2, '0')} CASE STUDIES]`}
+          trigger="inView"
+          delayMs={140}
+          durationMs={580}
+          className="type-micro tabular-nums text-muted"
+        />
       </div>
 
       {/* Desktop Split-Screen Sticky Showcase (zero pin-spacer bugs under reduced-motion / Lenis) */}
@@ -96,13 +106,23 @@ export function SelectedWorkSection({
                     className="mt-4 font-mono text-2xl font-medium uppercase tracking-[-0.03em] text-ink xl:text-3xl"
                   />
 
-                  <p className="mt-2 font-sans text-sm leading-relaxed text-ink/90">
-                    {project.subtitle}
-                  </p>
+                  <AsciiDecodeText
+                    as="p"
+                    text={project.subtitle}
+                    trigger="inView"
+                    delayMs={90}
+                    durationMs={760}
+                    className="mt-2 font-sans text-sm leading-relaxed text-ink/90"
+                  />
 
-                  <p className="mt-3 font-sans text-sm leading-relaxed text-muted">
-                    {project.summary}
-                  </p>
+                  <AsciiDecodeText
+                    as="p"
+                    text={project.summary}
+                    trigger="inView"
+                    delayMs={160}
+                    durationMs={960}
+                    className="mt-3 font-sans text-sm leading-relaxed text-muted"
+                  />
 
                   {/* Metrics Grid */}
                   <dl className="mt-6 grid grid-cols-1 gap-3 border-t border-hairline pt-4 sm:grid-cols-3">
@@ -299,17 +319,31 @@ export function SelectedWorkSection({
                 </span>
               </div>
 
-              <h3 className="mt-3 font-mono text-2xl font-medium uppercase tracking-[-0.03em] text-ink">
-                {project.title}
-              </h3>
+              <AsciiDecodeText
+                as="h3"
+                text={project.title}
+                trigger="inView"
+                durationMs={680}
+                className="mt-3 font-mono text-2xl font-medium uppercase tracking-[-0.03em] text-ink"
+              />
 
-              <p className="mt-2 font-sans text-sm leading-relaxed text-ink/90">
-                {project.subtitle}
-              </p>
+              <AsciiDecodeText
+                as="p"
+                text={project.subtitle}
+                trigger="inView"
+                delayMs={90}
+                durationMs={740}
+                className="mt-2 font-sans text-sm leading-relaxed text-ink/90"
+              />
 
-              <p className="mt-3 font-sans text-sm leading-relaxed text-muted">
-                {project.summary}
-              </p>
+              <AsciiDecodeText
+                as="p"
+                text={project.summary}
+                trigger="inView"
+                delayMs={150}
+                durationMs={940}
+                className="mt-3 font-sans text-sm leading-relaxed text-muted"
+              />
 
               <dl className="mt-5 grid grid-cols-2 gap-3 border-t border-hairline pt-4 sm:grid-cols-3">
                 {project.metrics.map((metric) => (

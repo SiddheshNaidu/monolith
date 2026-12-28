@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { useAudio } from '@/components/audio/AudioProvider';
+import { AsciiDecodeText } from '@/components/motion/AsciiDecodeText';
 import { SITE_CONFIG } from '@/config/site';
 
 async function copyTextToClipboard(text: string): Promise<boolean> {
@@ -78,36 +79,45 @@ export function ContactFooterSection() {
       id="contact"
       data-morph-section="contact"
       aria-label="Contact and footer"
-      className="swiss-container relative flex min-h-[86dvh] flex-col justify-between border-t border-hairline pt-12 pb-8 lg:min-h-[92dvh]"
+      className="swiss-container relative flex min-h-[78dvh] flex-col justify-between overflow-x-clip border-t border-hairline pt-10 pb-6 sm:min-h-[86dvh] sm:pt-12 sm:pb-8 lg:min-h-[92dvh]"
     >
       {/* Top minimal chrome line */}
       <div className="flex flex-wrap items-center justify-between gap-4 border-b border-hairline pb-4">
-        <span className="type-micro text-crimson-text">
-          05 {'//'} CONTACT &amp; COLOPHON
-        </span>
-        <span className="type-micro text-muted">
-          DIRECT CHANNEL
-        </span>
+        <AsciiDecodeText
+          as="span"
+          text="05 // CONTACT & COLOPHON"
+          trigger="inView"
+          durationMs={580}
+          className="type-micro text-crimson-text"
+        />
+        <AsciiDecodeText
+          as="span"
+          text="DIRECT CHANNEL"
+          trigger="inView"
+          delayMs={100}
+          durationMs={520}
+          className="type-micro text-muted"
+        />
       </div>
 
-      {/* Pure open negative space for the centered full-width sculpted SIDDHESH ASCII wordmark */}
+      {/* Pure open negative space for the centered sculpted SIDDHESH ASCII wordmark */}
       <div
         aria-hidden="true"
-        className="min-h-[42vh] flex-1"
+        className="min-h-[30dvh] flex-1 sm:min-h-[42vh]"
       />
 
       {/* Screen-reader semantic heading for the visual wordmark */}
       <h2 className="sr-only">Contact {SITE_CONFIG.name}</h2>
 
       {/* Bottom Action & Colophon Rail */}
-      <div className="border-t border-hairline bg-canvas pt-6">
-        <div className="flex flex-col gap-6 md:flex-row md:items-center md:justify-between">
-          <div className="flex flex-wrap items-center gap-3 sm:gap-4">
+      <div className="border-t border-hairline bg-canvas pt-5 sm:pt-6">
+        <div className="flex flex-col gap-5 sm:gap-6 md:flex-row md:items-center md:justify-between">
+          <div className="flex flex-wrap items-center gap-2.5 sm:gap-4">
             <button
               type="button"
               onClick={handleCopyEmail}
               data-cursor="COPY"
-              className="type-micro border border-ink bg-ink px-4 py-2.5 text-canvas transition-colors hover:border-crimson hover:bg-crimson hover:text-white"
+              className="type-micro border border-ink bg-ink px-3.5 py-2.5 text-canvas transition-colors hover:border-crimson hover:bg-crimson hover:text-white sm:px-4"
             >
               {copyState === 'copied'
                 ? '[COPIED ✓]'
@@ -121,7 +131,7 @@ export function ContactFooterSection() {
               target="_blank"
               rel="noopener noreferrer"
               data-cursor="OPEN"
-              className="type-micro border border-hairline px-4 py-2.5 text-ink transition-colors hover:border-crimson hover:text-crimson-text"
+              className="type-micro border border-hairline px-3.5 py-2.5 text-ink transition-colors hover:border-crimson hover:text-crimson-text sm:px-4"
             >
               [GITHUB]
             </a>
@@ -132,16 +142,21 @@ export function ContactFooterSection() {
                 target="_blank"
                 rel="noopener noreferrer"
                 data-cursor="OPEN"
-                className="type-micro border border-hairline px-4 py-2.5 text-ink transition-colors hover:border-crimson hover:text-crimson-text"
+                className="type-micro border border-hairline px-3.5 py-2.5 text-ink transition-colors hover:border-crimson hover:text-crimson-text sm:px-4"
               >
                 [LINKEDIN]
               </a>
             )}
           </div>
 
-          <p className="type-micro text-muted">
-            © 2026 {SITE_CONFIG.name.toUpperCase()} {'//'} {SITE_CONFIG.location}
-          </p>
+          <AsciiDecodeText
+            as="p"
+            text={`© 2026 ${SITE_CONFIG.name.toUpperCase()} // ${SITE_CONFIG.location}`}
+            trigger="inView"
+            delayMs={120}
+            durationMs={720}
+            className="type-micro break-words text-muted"
+          />
         </div>
 
         {/* Accessible status announcement */}

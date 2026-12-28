@@ -10,6 +10,7 @@ export type DecodeTag = 'h1' | 'h2' | 'h3' | 'p' | 'span' | 'div';
 export interface AsciiDecodeTextProps {
   readonly text: string;
   readonly as?: DecodeTag;
+  readonly id?: string;
   readonly className?: string;
   /** Delay in ms before starting the transform once triggered. */
   readonly delayMs?: number;
@@ -44,6 +45,7 @@ function deterministicGlyph(index: number, tick: number): string {
 export function AsciiDecodeText({
   text,
   as = 'span',
+  id,
   className = '',
   delayMs = 0,
   durationMs = 1350,
@@ -204,6 +206,7 @@ export function AsciiDecodeText({
   };
 
   const commonProps = {
+    id,
     className,
     onMouseEnter: replayOnHover ? handleMouseEnter : undefined,
   };

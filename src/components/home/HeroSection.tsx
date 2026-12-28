@@ -54,9 +54,15 @@ export function HeroSection() {
             className="mt-5 font-mono text-sm uppercase tracking-[0.04em] text-ink/90 sm:text-base"
           />
 
-          <p className="type-body mt-5 text-muted">
-            {SITE_CONFIG.description}
-          </p>
+          <AsciiDecodeText
+            as="p"
+            text={SITE_CONFIG.description}
+            trigger="mount"
+            ready={preloaderDone}
+            delayMs={320}
+            durationMs={1050}
+            className="type-body mt-5 text-muted"
+          />
 
           <div className="mt-8 flex flex-wrap items-center gap-4">
             <Link
@@ -79,9 +85,15 @@ export function HeroSection() {
       </div>
 
       <div className="flex flex-wrap items-center justify-between gap-4 border-t border-hairline pt-4">
-        <span className="type-micro tabular-nums text-muted">
-          {SITE_CONFIG.location} {'//'} 01–05 SCROLL ARCHIVE
-        </span>
+        <AsciiDecodeText
+          as="span"
+          text={`${SITE_CONFIG.location} // 01–05 SCROLL ARCHIVE`}
+          trigger="mount"
+          ready={preloaderDone}
+          delayMs={420}
+          durationMs={700}
+          className="type-micro tabular-nums text-muted"
+        />
         <Link
           href="/#profile"
           onClick={(event) => {

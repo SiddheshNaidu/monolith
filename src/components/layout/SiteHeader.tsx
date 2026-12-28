@@ -278,7 +278,13 @@ export function SiteHeader() {
             aria-hidden="true"
             className="inline-block h-1.5 w-1.5 shrink-0 rounded-full bg-crimson"
           />
-          <span className="whitespace-nowrap">{SITE_CONFIG.name}</span>
+          <span className="whitespace-nowrap">
+            {SITE_CONFIG.name.split(' ')[0]}
+            <span className="hidden sm:inline">
+              {' '}
+              {SITE_CONFIG.name.split(' ').slice(1).join(' ')}
+            </span>
+          </span>
         </Link>
 
         {/* Top-right corner anchor */}

@@ -15,45 +15,74 @@ export function ProfileSection() {
         {/* Left structural rail */}
         <div className="col-span-4 md:col-span-8 lg:col-span-4">
           <div className="border-t border-hairline bg-canvas/95 py-5 pr-4 lg:max-w-xs">
-            <p className="type-micro text-crimson-text">
-              02 {'//'} PROFILE &amp; CAPABILITIES
-            </p>
+            <AsciiDecodeText
+              as="p"
+              text="02 // PROFILE & CAPABILITIES"
+              trigger="inView"
+              durationMs={560}
+              className="type-micro text-crimson-text"
+            />
             <AsciiDecodeText
               as="h2"
               text="SYSTEMS OVERVIEW"
               trigger="inView"
+              delayMs={80}
               durationMs={750}
               className="type-section mt-4 text-ink"
             />
-            <p className="mt-4 font-mono text-xs uppercase tracking-[0.06em] text-muted">
-              DISCIPLINE: INTERFACE {'//'} SYSTEMS {'//'} SECURITY
-            </p>
+            <AsciiDecodeText
+              as="p"
+              text="DISCIPLINE: INTERFACE // SYSTEMS // SECURITY"
+              trigger="inView"
+              delayMs={160}
+              durationMs={720}
+              className="mt-4 font-mono text-xs uppercase tracking-[0.06em] text-muted"
+            />
           </div>
         </div>
 
         {/* Right editorial thesis */}
         <div className="col-span-4 md:col-span-8 lg:col-span-8">
           <div className="border-t border-hairline bg-canvas/95 p-6 sm:p-8 lg:p-10">
-            <p
+            <AsciiDecodeText
+              as="p"
               id="profile-heading"
+              text={PROFILE_CONTENT.headline}
+              trigger="inView"
+              durationMs={950}
               className="font-mono text-xl font-medium uppercase leading-snug tracking-[-0.02em] text-ink sm:text-2xl lg:text-[1.75rem]"
-            >
-              {PROFILE_CONTENT.headline}
-            </p>
+            />
 
             <div className="mt-6 space-y-4">
               {PROFILE_CONTENT.paragraphs.map((paragraph, idx) => (
-                <p key={idx} className="type-body text-muted">
-                  {paragraph}
-                </p>
+                <AsciiDecodeText
+                  key={idx}
+                  as="p"
+                  text={paragraph}
+                  trigger="inView"
+                  delayMs={120 + idx * 140}
+                  durationMs={1100}
+                  className="type-body text-muted"
+                />
               ))}
             </div>
 
             <div className="mt-8 border-t border-hairline pt-5">
-              <p className="type-micro text-muted">CURRENT FOCUS</p>
-              <p className="type-body mt-2 text-ink/90">
-                {PROFILE_CONTENT.focusNote}
-              </p>
+              <AsciiDecodeText
+                as="p"
+                text="CURRENT FOCUS"
+                trigger="inView"
+                durationMs={500}
+                className="type-micro text-muted"
+              />
+              <AsciiDecodeText
+                as="p"
+                text={PROFILE_CONTENT.focusNote}
+                trigger="inView"
+                delayMs={100}
+                durationMs={950}
+                className="type-body mt-2 text-ink/90"
+              />
             </div>
           </div>
         </div>
@@ -71,20 +100,44 @@ export function ProfileSection() {
             }`}
           >
             <div className="flex items-center justify-between gap-2">
-              <span className="type-micro tabular-nums text-crimson-text">{column.index}</span>
-              <span className="type-micro text-muted">CAPABILITY</span>
+              <AsciiDecodeText
+                as="span"
+                text={column.index}
+                trigger="inView"
+                delayMs={index * 90}
+                durationMs={420}
+                className="type-micro tabular-nums text-crimson-text"
+              />
+              <AsciiDecodeText
+                as="span"
+                text="CAPABILITY"
+                trigger="inView"
+                delayMs={index * 90}
+                durationMs={480}
+                className="type-micro text-muted"
+              />
             </div>
 
-            <h3 className="mt-4 font-mono text-lg font-medium uppercase tracking-[-0.02em] text-ink">
-              {column.title}
-            </h3>
+            <AsciiDecodeText
+              as="h3"
+              text={column.title}
+              trigger="inView"
+              delayMs={index * 100 + 60}
+              durationMs={640}
+              className="mt-4 font-mono text-lg font-medium uppercase tracking-[-0.02em] text-ink"
+            />
 
-            <p className="mt-3 font-sans text-sm leading-relaxed text-muted">
-              {column.description}
-            </p>
+            <AsciiDecodeText
+              as="p"
+              text={column.description}
+              trigger="inView"
+              delayMs={index * 100 + 120}
+              durationMs={900}
+              className="mt-3 font-sans text-sm leading-relaxed text-muted"
+            />
 
             <ul className="mt-6 space-y-2 border-t border-hairline pt-4">
-              {column.items.map((item) => (
+              {column.items.map((item, itemIdx) => (
                 <li
                   key={item}
                   className="flex items-baseline gap-2.5 font-mono text-xs text-ink/85"
@@ -92,7 +145,13 @@ export function ProfileSection() {
                   <span aria-hidden="true" className="text-crimson">
                     /
                   </span>
-                  <span>{item}</span>
+                  <AsciiDecodeText
+                    as="span"
+                    text={item}
+                    trigger="inView"
+                    delayMs={index * 80 + itemIdx * 55}
+                    durationMs={560}
+                  />
                 </li>
               ))}
             </ul>

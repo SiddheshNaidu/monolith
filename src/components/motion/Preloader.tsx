@@ -261,19 +261,13 @@ export function Preloader({
             },
             4.68,
           )
-          // Act 5 (6.80s -> 8.15s): Reveal Hero UI/nav (zero crystal yet) while BH rises -> white hole
+          // Act 5 (6.80s -> 8.15s): Keep UI hidden so text never overlays animation; BH rises -> white hole
           .to(
             state,
             {
               bhRise: 1,
               duration: 1.35,
               ease: 'power2.inOut',
-              onStart: () => {
-                if (!revealed) {
-                  revealed = true;
-                  onRevealRef.current?.();
-                }
-              },
               onUpdate: () => {
                 pushIntro();
                 updateBlackHoleTensionRef.current(

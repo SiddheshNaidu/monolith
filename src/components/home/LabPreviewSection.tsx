@@ -18,13 +18,18 @@ export function LabPreviewSection({ entries }: LabPreviewSectionProps) {
     >
       <div className="mb-12 flex flex-wrap items-end justify-between gap-6">
         <div>
-          <p className="type-micro text-crimson-text">
-            04 {'//'} LAB PREVIEW
-          </p>
+          <AsciiDecodeText
+            as="p"
+            text="04 // LAB PREVIEW"
+            trigger="inView"
+            durationMs={520}
+            className="type-micro text-crimson-text"
+          />
           <AsciiDecodeText
             as="h2"
             text="RESEARCH & FIELD NOTES"
             trigger="inView"
+            delayMs={80}
             durationMs={800}
             className="type-section mt-3 text-ink"
           />
@@ -75,9 +80,13 @@ export function LabPreviewSection({ entries }: LabPreviewSectionProps) {
                   </div>
 
                   <div className="md:col-span-2">
-                    <span className="type-micro text-ink/75">
-                      {entry.category}
-                    </span>
+                    <AsciiDecodeText
+                      as="span"
+                      text={entry.category}
+                      trigger="inView"
+                      durationMs={520}
+                      className="type-micro text-ink/75"
+                    />
                   </div>
 
                   <div className="flex flex-wrap items-center gap-x-3 gap-y-1 md:col-span-6">
