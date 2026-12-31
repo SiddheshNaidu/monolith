@@ -100,11 +100,24 @@ export function ContactFooterSection() {
         />
       </div>
 
-      {/* Pure open negative space for the centered sculpted SIDDHESH ASCII wordmark */}
-      <div
-        aria-hidden="true"
-        className="min-h-[30dvh] flex-1 sm:min-h-[42vh]"
-      />
+      {/* Mobile (< 640px): crisp high-contrast SIDDHESH display wordmark.
+          Tablet/Desktop (sm+): pure open negative space for the sculpted WebGL2 ASCII wordmark. */}
+      <div className="flex min-h-[30dvh] flex-1 items-center justify-center sm:min-h-[42vh]">
+        <div
+          aria-hidden="true"
+          className="flex w-full flex-col items-center justify-center py-8 sm:hidden"
+        >
+          <span className="mb-5 h-px w-10 bg-crimson/80" />
+          <AsciiDecodeText
+            as="span"
+            text={SITE_CONFIG.wordmark.toUpperCase()}
+            trigger="inView"
+            durationMs={680}
+            className="select-none whitespace-nowrap font-display text-[clamp(2.4rem,15.5vw,5.25rem)] font-medium leading-none tracking-[-0.02em] text-ink"
+          />
+          <span className="mt-5 h-px w-10 bg-hairline" />
+        </div>
+      </div>
 
       {/* Screen-reader semantic heading for the visual wordmark */}
       <h2 className="sr-only">Contact {SITE_CONFIG.name}</h2>

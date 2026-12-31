@@ -53,6 +53,7 @@ function lerp(a: number, b: number, t: number): number {
 function buildSegments(
   projects: readonly ProjectEntry[],
   isDesktop: boolean,
+  isPhone: boolean,
 ): MorphSegment[] {
   const segments: MorphSegment[] = [
     {
@@ -116,9 +117,9 @@ function buildSegments(
       start: 'top 88%',
       end: 'top 22%',
       fromMorph: 'lab-grid',
-      toMorph: 'wordmark',
+      toMorph: isPhone ? 'lab-grid' : 'wordmark',
       fromOpacity: MORPH_OPACITY.labGrid,
-      toOpacity: MORPH_OPACITY.wordmark,
+      toOpacity: isPhone ? MORPH_OPACITY.labGrid : MORPH_OPACITY.wordmark,
     },
   );
 
@@ -244,10 +245,12 @@ export function HomeExperience({ projects, labEntries }: HomeExperienceProps) {
           {
             isDesktop: '(min-width: 1024px)',
             isMobile: '(max-width: 1023px)',
+            isPhone: '(max-width: 639px)',
           },
           (matchCtx) => {
             const isDesktop = Boolean(matchCtx.conditions?.isDesktop);
-            const segments = buildSegments(projects, isDesktop);
+            const isPhone = Boolean(matchCtx.conditions?.isPhone);
+            const segments = buildSegments(projects, isDesktop, isPhone);
             const bound: Array<{
               readonly seg: MorphSegment;
               readonly trig: ScrollTrigger;
