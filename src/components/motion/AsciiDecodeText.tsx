@@ -28,6 +28,8 @@ export interface AsciiDecodeTextProps {
   readonly hoverDurationMs?: number;
   /** Optional crimson lead-edge glyph tint while actively decoding. */
   readonly crimsonLead?: boolean;
+  /** Use uniform linear pacing instead of ease-out for steady letter-by-letter typewriter reveal. */
+  readonly steady?: boolean;
 }
 
 function deterministicGlyph(index: number, tick: number): string {
@@ -54,6 +56,7 @@ export function AsciiDecodeText({
   replayOnHover = false,
   hoverDurationMs = 180,
   crimsonLead = true,
+  steady = false,
 }: AsciiDecodeTextProps) {
   const containerRef = useRef<HTMLElement | null>(null);
   const hasPlayedRef = useRef(false);
@@ -99,7 +102,7 @@ export function AsciiDecodeText({
           const elapsed = nowMs - startMs;
           const progress = Math.min(1, Math.max(0, elapsed / activeDurationMs));
           // Weighted architectural ease — steady, deliberate letter-by-letter reveal
-          const eased = 1 - Math.pow(1 - progress, 2.15);
+          const eased = steady ? progress : 1 - Math.pow(1 - progress, 2.15);
           const resolvedCount = Math.floor(eased * totalChars);
           // Slower flip rate (~72ms) so each ASCII glyph transformation reads clearly
           const tick = Math.floor(elapsed / 72);
@@ -142,7 +145,7 @@ export function AsciiDecodeText({
         startAnimation();
       }
     },
-    [cancelActive, text],
+    [cancelActive, steady, text],
   );
 
   // One-shot trigger effect (strictly once per mounted text element)

@@ -1,17 +1,27 @@
-// Two-Pass Raw WebGL2 GLSL ES 3.00 Shader Suite (Phase 2.5)
+// Split WebGL2 GLSL ES 3.00 Shader Suite (Parallel Non-Blocking Compile Architecture)
 //
-// Pass 1 (ASCII_FIELD_FRAGMENT_SHADER):
-//   Renders into a tiny `cols x rows` offscreen framebuffer (~13k-20k texels total).
-//   This delivers a ~150x GPU speedup over per-pixel raymarching, enabling true
-//   48-step 3D SDF raymarching, analytic normals, key/rim/specular lighting, AO,
-//   3D simplex-style curl atmosphere, and directional cursor wakes at 90-144 FPS.
-//   Outputs: vec4(luma, crimsonEnergy, depthOrAmbientFlag, edgeHint)
+// Each of the 9 Pass 1 programs (`intro`, `shield`, `wave`, `nexus`, `saarthirx`,
+// `kdg`, `packet-flow`, `lab-grid`, `wordmark`) compiles as a tiny standalone shader
+// via `KHR_parallel_shader_compile`. FXC/ANGLE never clones heavy SDF bodies across
+// unrolled inline normal taps thanks to the `for (int i = min(uZero, 0); i < 4; i++)` loop.
 //
-// Pass 2 (ASCII_COMPOSITE_FRAGMENT_SHADER):
-//   Samples the Pass 1 cell FBO via integer `texelFetch` (zero UV wrap/bleed bugs),
-//   applies a 4x4 Bayer ordered dithering matrix before quantizing into the exact
-//   10-step luminance ramp, samples the padded JetBrains Mono atlas, adds ultra-fine
-//   phosphor scanline modulation (~3.5%) + vignette, and composites over #0D0D0F.
+// Pass 2 (`ASCII_COMPOSITE_FRAGMENT_SHADER`) samples `uFieldTexFrom` (and `uFieldTexTo`
+// strictly during active transitions) via integer `texelFetch`, blends with mid-morph
+// density dispersion, applies a branchless 4x4 Bayer LUT, and stamps padded atlas glyphs.
+
+import type { AsciiShaderKey } from '@/types/ascii';
+
+export interface FieldShaderStepConfig {
+  readonly crystal: number;
+  readonly terrain: number;
+  readonly nexus: number;
+}
+
+export const DEFAULT_FIELD_STEPS: FieldShaderStepConfig = {
+  crystal: 36,
+  terrain: 28,
+  nexus: 20,
+};
 
 export const ASCII_VERTEX_SHADER = /* glsl */ `#version 300 es
 precision highp float;
@@ -23,46 +33,26 @@ void main() {
 }
 `;
 
-export const ASCII_FIELD_FRAGMENT_SHADER = /* glsl */ `#version 300 es
+const SHARED_FIELD_HEADER = /* glsl */ `#version 300 es
 precision highp float;
 
 out vec4 outCell;
 
-uniform vec2 uGridSize;        // (cols, rows)
-uniform vec2 uResolution;      // Canvas device pixels
-uniform float uTime;           // Elapsed seconds
-uniform float uReducedMotion;  // 0.0 or 1.0
+uniform vec2 uGridSize;
+uniform vec2 uResolution;
+uniform float uTime;
+uniform float uReducedMotion;
+uniform int uZero;             // Always 0 — prevents FXC from unrolling SDF normal loops
 
-uniform int uMorphFrom;        // 0..7
-uniform int uMorphTo;          // 0..7
-uniform float uMorphProgress;  // 0.0 .. 1.0
+uniform vec2 uPointer;
+uniform vec2 uPointerVel;
+uniform float uPointerActive;
 
-// Black-hole preloader intro uniforms (zero cost once uIntroActive == 0.0)
-uniform float uIntroActive;     // 0.0 or 1.0
-uniform float uLetterEdges[9];  // Exact measured UV x-boundaries of S I D D H E S H
-uniform float uWormCrawl;       // 0.0 .. 1.0 16 elliptical ASCII worms converge from top half into all 8 letters
-uniform float uLetterReveal;    // 0.0 .. 1.0 worms pour ASCII matter filling each letter block outward
-uniform float uLetterBurp;      // 0.0 .. 1.0 central spring burp emergence shockwave from (0.0, 0.0)
-uniform float uCrimsonSweep;    // 0.0 .. 1.0 smooth left-to-right crimson sweep
-uniform float uBlackHole;       // 0.0 .. 1.0 bottom-right BH appears & sucks H->S in
-uniform float uBhRise;          // 0.0 .. 1.0 BH rises toward navbar, spins fast -> white hole
-uniform float uWhiteHoleBurst;  // 0.0 .. 1.0 white hole erupts ASCII everywhere
-uniform float uMagnetPull;      // 0.0 .. 1.0 magnetic pull into Hero 3D Crystal Monolith
-
-uniform vec2 uPointer;         // Smoothed normalized [0..1] bottom-up
-uniform vec2 uPointerVel;      // Decaying directional velocity vector
-uniform float uPointerActive;  // 0.0 .. 1.0 presence energy
-
-uniform sampler2D uWordmark;   // 1600x400 supersampled SIDDHESH mask
-uniform sampler2D uImageTex;   // Optional real screenshot texture for /work/[slug]
-uniform float uHasImage;       // 0.0 or 1.0
-uniform float uImageMix;       // 0.0 .. 1.0
+uniform sampler2D uNoiseTex;   // Pre-baked 256x256 tileable R8 grayscale noise
+uniform float uEnableDust;
 
 const float PI = 3.14159265359;
 
-// ---------------------------------------------------------------------------
-// Fast hashes & 3D value noise / curl flow (zero external textures)
-// ---------------------------------------------------------------------------
 float hash11(float n) {
   return fract(sin(n * 127.1 + 311.7) * 43758.5453123);
 }
@@ -73,31 +63,13 @@ float hash21(vec2 p) {
   return fract(p.x * p.y);
 }
 
-float hash31(vec3 p) {
-  p = fract(p * 0.1031);
-  p += dot(p, p.zyx + 31.32);
-  return fract((p.x + p.y) * p.z);
+float sampleNoise2(vec2 uv) {
+  return texture(uNoiseTex, uv).r;
 }
 
 float vnoise3(vec3 p) {
-  vec3 i = floor(p);
-  vec3 f = fract(p);
-  vec3 u = f * f * (3.0 - 2.0 * f);
-
-  float n000 = hash31(i + vec3(0.0, 0.0, 0.0));
-  float n100 = hash31(i + vec3(1.0, 0.0, 0.0));
-  float n010 = hash31(i + vec3(0.0, 1.0, 0.0));
-  float n110 = hash31(i + vec3(1.0, 1.0, 0.0));
-  float n001 = hash31(i + vec3(0.0, 0.0, 1.0));
-  float n101 = hash31(i + vec3(1.0, 0.0, 1.0));
-  float n011 = hash31(i + vec3(0.0, 1.0, 1.0));
-  float n111 = hash31(i + vec3(1.0, 1.0, 1.0));
-
-  return mix(
-    mix(mix(n000, n100, u.x), mix(n010, n110, u.x), u.y),
-    mix(mix(n001, n101, u.x), mix(n011, n111, u.x), u.y),
-    u.z
-  );
+  vec2 zOff = vec2(p.z * 0.173, p.z * 0.291);
+  return texture(uNoiseTex, p.xy * 0.125 + zOff).r;
 }
 
 mat2 rot2(float a) {
@@ -106,9 +78,6 @@ mat2 rot2(float a) {
   return mat2(c, -s, s, c);
 }
 
-// ---------------------------------------------------------------------------
-// SDF Primitives
-// ---------------------------------------------------------------------------
 float sdSegment2(vec2 p, vec2 a, vec2 b) {
   vec2 pa = p - a;
   vec2 ba = b - a;
@@ -126,6 +95,52 @@ float sdBox3(vec3 p, vec3 b) {
   return length(max(q, 0.0)) + min(max(q.x, max(q.y, q.z)), 0.0);
 }
 
+vec2 computeSampleP(vec2 p, float aspect, float t, out float wakeEnergy, out float wakeCrimson) {
+  vec2 sampleP = p;
+  wakeEnergy = 0.0;
+  wakeCrimson = 0.0;
+  if (uPointerActive > 0.01 && uReducedMotion < 0.5) {
+    vec2 ptrP = (uPointer - 0.5) * vec2(aspect * 2.0, 2.0);
+    vec2 toCell = p - ptrP;
+    float velMag = length(uPointerVel);
+    vec2 velDir = velMag > 0.001 ? uPointerVel / velMag : vec2(1.0, 0.0);
+    float along = dot(toCell, velDir);
+    float across = dot(toCell, vec2(-velDir.y, velDir.x));
+    float stretch = 1.0 + clamp(velMag * 2.4, 0.0, 1.6);
+    float wakeDist = length(vec2(along / stretch, across));
+    float wakeRadius = 0.24 + clamp(velMag * 0.14, 0.0, 0.16);
+    wakeEnergy = exp(-wakeDist * wakeDist / max(0.015, wakeRadius * wakeRadius * 0.26)) * uPointerActive;
+    float rippleWave = sin(wakeDist * 26.0 - t * 6.0) * wakeEnergy * 0.025;
+    sampleP += normalize(toCell + vec2(1e-4)) * (wakeEnergy * 0.035 + rippleWave);
+    wakeCrimson = wakeEnergy;
+  }
+  return sampleP;
+}
+
+vec4 finalizeSceneCell(vec4 scene, vec2 p, float t, float wakeEnergy, float wakeCrimson) {
+  float fgLuma = scene.x;
+  float fgCrimson = scene.y;
+  float fgEdge = scene.w;
+
+  float atmoLuma = 0.0;
+  if (uEnableDust > 0.5) {
+    float flowA = sampleNoise2(p * 0.14 + vec2(t * 0.007, -t * 0.005));
+    float flowB = sampleNoise2(p * 0.27 - vec2(t * 0.005, t * 0.008) + vec2(0.37, 0.61));
+    float curlField = flowA * 0.62 + flowB * 0.38;
+    float vig = smoothstep(1.95, 0.35, length(p * vec2(0.75, 1.0)));
+    atmoLuma = smoothstep(0.32, 0.82, curlField) * (0.04 + 0.045 * vig);
+  }
+
+  float wakeBump = wakeEnergy * 0.24;
+  float totalLuma = max(fgLuma, atmoLuma) + wakeBump * (0.35 + 0.65 * fgLuma);
+  float rimWakeCrimson = wakeCrimson * (fgEdge * 0.95 + smoothstep(0.58, 0.92, fgLuma) * 0.55);
+  float finalCrimson = clamp(max(fgCrimson, rimWakeCrimson), 0.0, 1.0);
+  float isFg = smoothstep(0.09, 0.20, fgLuma + wakeEnergy * 0.22);
+  return vec4(clamp(totalLuma, 0.0, 1.0), finalCrimson, isFg, 0.0);
+}
+`;
+
+const CRYSTAL_BODY = /* glsl */ `
 // Sharp faceted icosahedron / crystal monolith using golden-ratio facet planes
 float sdCrystalMonolith(vec3 p, out float edgeMetric) {
   // Slight vertical stretch for architectural monolith feel
@@ -164,17 +179,15 @@ float sdCrystalMonolith(vec3 p, out float edgeMetric) {
 }
 
 vec3 calcCrystalNormal(vec3 p) {
+  vec3 n = vec3(0.0);
   float unused;
-  const vec2 e = vec2(0.0028, -0.0028);
-  return normalize(
-    e.xyy * sdCrystalMonolith(p + e.xyy, unused) +
-    e.yyx * sdCrystalMonolith(p + e.yyx, unused) +
-    e.yxy * sdCrystalMonolith(p + e.yxy, unused) +
-    e.xxx * sdCrystalMonolith(p + e.xxx, unused)
-  );
+  for (int i = min(uZero, 0); i < 4; i++) {
+    vec3 e = 0.57735027 * (2.0 * vec3((((i + 3) >> 1) & 1), ((i >> 1) & 1), (i & 1)) - 1.0);
+    n += e * sdCrystalMonolith(p + e * 0.0028, unused);
+  }
+  return normalize(n);
 }
 
-// ---------------------------------------------------------------------------
 // 01 // Hero: 3D Raymarched Faceted Crystal Monolith (positioned right-of-center)
 // Returns vec4(luma, crimsonEnergy, isForeground, edgeHint)
 // ---------------------------------------------------------------------------
@@ -203,7 +216,7 @@ vec4 fieldCrystal3D(vec2 p, float aspect, float t, vec2 ptrOff) {
   vec3 hitPos = vec3(0.0);
 
   // 48-step fast SDF raymarch (runs at ~150x reduced cell resolution!)
-  for (int i = 0; i < 48; i++) {
+  for (int i = 0; i < CRYSTAL_STEPS; i++) {
     vec3 pos = ro + rd * tRay;
     pos.y -= bob;
     pos.yz = rX * pos.yz;
@@ -270,6 +283,9 @@ vec4 fieldCrystal3D(vec2 p, float aspect, float t, vec2 ptrOff) {
 }
 
 // ---------------------------------------------------------------------------
+`;
+
+const TERRAIN_BODY = /* glsl */ `
 // 02 // 3D Topographic Terrain Mesh (perspective-projected heightfield + contours)
 // ---------------------------------------------------------------------------
 vec4 fieldTerrain3D(vec2 p, float t, vec2 ptrOff) {
@@ -281,7 +297,7 @@ vec4 fieldTerrain3D(vec2 p, float t, vec2 ptrOff) {
   vec3 pos = vec3(0.0);
   float hVal = 0.0;
 
-  for (int i = 0; i < 40; i++) {
+  for (int i = 0; i < TERRAIN_STEPS; i++) {
     pos = ro + rd * tRay;
     float zShift = pos.z - t * 0.48;
     float h =
@@ -317,6 +333,9 @@ vec4 fieldTerrain3D(vec2 p, float t, vec2 ptrOff) {
 }
 
 // ---------------------------------------------------------------------------
+`;
+
+const NEXUS_BODY = /* glsl */ `
 // 03 // NeXus 3D Citation Funnel (3D vortex streams -> raymarched citation core)
 // ---------------------------------------------------------------------------
 vec4 fieldNexus3D(vec2 p, float t, vec2 ptrOff) {
@@ -352,7 +371,7 @@ vec4 fieldNexus3D(vec2 p, float t, vec2 ptrOff) {
   vec3 ro = vec3(0.0, 0.0, 2.4);
   vec3 rd = normalize(vec3((p - nodePos) * 2.35, -1.6));
   float tRay = 0.0;
-  for (int i = 0; i < 24; i++) {
+  for (int i = 0; i < NEXUS_STEPS; i++) {
     vec3 q = ro + rd * tRay;
     q.xz = rot2(t * 0.9 + ptrOff.x) * q.xz;
     q.yz = rot2(t * 0.55 - ptrOff.y) * q.yz;
@@ -378,6 +397,9 @@ vec4 fieldNexus3D(vec2 p, float t, vec2 ptrOff) {
 }
 
 // ---------------------------------------------------------------------------
+`;
+
+const SAARTHI_BODY = /* glsl */ `
 // 04 // SaarthiRX Multi-Layer 3D Acoustic Waveform
 // ---------------------------------------------------------------------------
 vec4 fieldSaarthi3D(vec2 p, float t, vec2 ptrOff) {
@@ -415,6 +437,9 @@ vec4 fieldSaarthi3D(vec2 p, float t, vec2 ptrOff) {
 }
 
 // ---------------------------------------------------------------------------
+`;
+
+const KDG_BODY = /* glsl */ `
 // 05 // KDG 3D Rotating Directed Node Graph
 // ---------------------------------------------------------------------------
 vec2 project3D(vec3 v, mat2 rY, mat2 rX) {
@@ -501,6 +526,9 @@ vec4 fieldKdg3D(vec2 p, float t, vec2 ptrOff) {
 }
 
 // ---------------------------------------------------------------------------
+`;
+
+const PACKET_BODY = /* glsl */ `
 // 06 // Packet-Flow Routing Matrix (perspective lanes + switch buses)
 // ---------------------------------------------------------------------------
 vec4 fieldPacketMatrix(vec2 p, float t, vec2 ptrOff) {
@@ -531,6 +559,9 @@ vec4 fieldPacketMatrix(vec2 p, float t, vec2 ptrOff) {
 }
 
 // ---------------------------------------------------------------------------
+`;
+
+const LAB_BODY = /* glsl */ `
 // 07 // Lab Ambient Grid (subtle 12-18% structured calibration matrix)
 // ---------------------------------------------------------------------------
 vec4 fieldLabGrid(vec2 cellIdx, vec2 p, float t) {
@@ -544,6 +575,11 @@ vec4 fieldLabGrid(vec2 cellIdx, vec2 p, float t) {
 }
 
 // ---------------------------------------------------------------------------
+`;
+
+const WORDMARK_BODY = /* glsl */ `
+uniform sampler2D uWordmark;
+
 // 08 // High-Res Sculpted SIDDHESH Wordmark (offscreen mask + finite-diff bevel)
 // ---------------------------------------------------------------------------
 vec4 fieldWordmark3D(vec2 uvCell, vec2 cellIdx, float aspect, float t, vec2 ptrOff) {
@@ -580,6 +616,20 @@ vec4 fieldWordmark3D(vec2 uvCell, vec2 cellIdx, float aspect, float t, vec2 ptrO
 }
 
 // ---------------------------------------------------------------------------
+`;
+
+const INTRO_BODY = /* glsl */ `
+uniform sampler2D uWordmark;
+uniform float uLetterEdges[9];
+uniform float uWormCrawl;
+uniform float uLetterReveal;
+uniform float uLetterBurp;
+uniform float uCrimsonSweep;
+uniform float uBlackHole;
+uniform float uBhRise;
+uniform float uWhiteHoleBurst;
+uniform float uMagnetPull;
+
 // Preloader Stage: Sequential SIDDHESH ASCII Fill -> Crimson Sweep ->
 // Gargantua Rotating Black Hole Infall -> Ejection into Hero 3D Crystal Monolith
 // Returns vec4(luma, crimsonOrHeat, isFg, heatMode)
@@ -1020,7 +1070,7 @@ vec4 evaluateIntro(vec2 p, vec2 uvCell, vec2 cellIdx, float aspect, float t) {
     }
   }
 
-  // ---- ACT 6: White Hole Detonation — FULL-VIEWPORT ASCII Ejection (covers wide laptop!) ----
+    // ---- ACT 6: White Hole Detonation — FULL-VIEWPORT ASCII Ejection (covers wide laptop!) ----
   if (burst > 0.01 && magnet < 0.99) {
     float expFade = 1.0 - smoothstep(0.66, 1.0, magnet);
 
@@ -1108,8 +1158,228 @@ vec4 evaluateIntro(vec2 p, vec2 uvCell, vec2 cellIdx, float aspect, float t) {
 
   return vec4(clamp(outLuma, 0.0, 1.0), clamp(outHeat, 0.0, 1.0), outMask, outMode);
 }
+`;
 
-vec2 curlFlow(vec2 p, float t) {
+export function buildSceneFragmentShader(
+  key: AsciiShaderKey,
+  steps: FieldShaderStepConfig = DEFAULT_FIELD_STEPS,
+): string {
+  switch (key) {
+    case 'shield':
+      return `${SHARED_FIELD_HEADER}
+#define CRYSTAL_STEPS ${steps.crystal}
+${CRYSTAL_BODY}
+void main() {
+  vec2 cellIdx = floor(gl_FragCoord.xy);
+  vec2 uvCell = (cellIdx + 0.5) / uGridSize;
+  float aspect = uResolution.x / max(uResolution.y, 1.0);
+  vec2 p = (uvCell - 0.5) * vec2(aspect * 2.0, 2.0);
+  float t = uTime * (1.0 - uReducedMotion);
+  vec2 ptrOff = (uPointer - 0.5) * 2.0 * uPointerActive * (1.0 - uReducedMotion);
+  float wakeEnergy;
+  float wakeCrimson;
+  vec2 sampleP = computeSampleP(p, aspect, t, wakeEnergy, wakeCrimson);
+  vec4 s = fieldCrystal3D(sampleP, aspect, t, ptrOff);
+  outCell = finalizeSceneCell(s, p, t, wakeEnergy, wakeCrimson);
+}
+`;
+
+    case 'wave':
+      return `${SHARED_FIELD_HEADER}
+#define TERRAIN_STEPS ${steps.terrain}
+${TERRAIN_BODY}
+void main() {
+  vec2 cellIdx = floor(gl_FragCoord.xy);
+  vec2 uvCell = (cellIdx + 0.5) / uGridSize;
+  float aspect = uResolution.x / max(uResolution.y, 1.0);
+  vec2 p = (uvCell - 0.5) * vec2(aspect * 2.0, 2.0);
+  float t = uTime * (1.0 - uReducedMotion);
+  vec2 ptrOff = (uPointer - 0.5) * 2.0 * uPointerActive * (1.0 - uReducedMotion);
+  float wakeEnergy;
+  float wakeCrimson;
+  vec2 sampleP = computeSampleP(p, aspect, t, wakeEnergy, wakeCrimson);
+  vec4 s = fieldTerrain3D(sampleP, t, ptrOff);
+  outCell = finalizeSceneCell(s, p, t, wakeEnergy, wakeCrimson);
+}
+`;
+
+    case 'nexus':
+      return `${SHARED_FIELD_HEADER}
+#define NEXUS_STEPS ${steps.nexus}
+${NEXUS_BODY}
+void main() {
+  vec2 cellIdx = floor(gl_FragCoord.xy);
+  vec2 uvCell = (cellIdx + 0.5) / uGridSize;
+  float aspect = uResolution.x / max(uResolution.y, 1.0);
+  vec2 p = (uvCell - 0.5) * vec2(aspect * 2.0, 2.0);
+  float t = uTime * (1.0 - uReducedMotion);
+  vec2 ptrOff = (uPointer - 0.5) * 2.0 * uPointerActive * (1.0 - uReducedMotion);
+  float wakeEnergy;
+  float wakeCrimson;
+  vec2 sampleP = computeSampleP(p, aspect, t, wakeEnergy, wakeCrimson);
+  vec4 s = fieldNexus3D(sampleP, t, ptrOff);
+  outCell = finalizeSceneCell(s, p, t, wakeEnergy, wakeCrimson);
+}
+`;
+
+    case 'saarthirx':
+      return `${SHARED_FIELD_HEADER}
+${SAARTHI_BODY}
+void main() {
+  vec2 cellIdx = floor(gl_FragCoord.xy);
+  vec2 uvCell = (cellIdx + 0.5) / uGridSize;
+  float aspect = uResolution.x / max(uResolution.y, 1.0);
+  vec2 p = (uvCell - 0.5) * vec2(aspect * 2.0, 2.0);
+  float t = uTime * (1.0 - uReducedMotion);
+  vec2 ptrOff = (uPointer - 0.5) * 2.0 * uPointerActive * (1.0 - uReducedMotion);
+  float wakeEnergy;
+  float wakeCrimson;
+  vec2 sampleP = computeSampleP(p, aspect, t, wakeEnergy, wakeCrimson);
+  vec4 s = fieldSaarthi3D(sampleP, t, ptrOff);
+  outCell = finalizeSceneCell(s, p, t, wakeEnergy, wakeCrimson);
+}
+`;
+
+    case 'kdg':
+      return `${SHARED_FIELD_HEADER}
+${KDG_BODY}
+void main() {
+  vec2 cellIdx = floor(gl_FragCoord.xy);
+  vec2 uvCell = (cellIdx + 0.5) / uGridSize;
+  float aspect = uResolution.x / max(uResolution.y, 1.0);
+  vec2 p = (uvCell - 0.5) * vec2(aspect * 2.0, 2.0);
+  float t = uTime * (1.0 - uReducedMotion);
+  vec2 ptrOff = (uPointer - 0.5) * 2.0 * uPointerActive * (1.0 - uReducedMotion);
+  float wakeEnergy;
+  float wakeCrimson;
+  vec2 sampleP = computeSampleP(p, aspect, t, wakeEnergy, wakeCrimson);
+  vec4 s = fieldKdg3D(sampleP, t, ptrOff);
+  outCell = finalizeSceneCell(s, p, t, wakeEnergy, wakeCrimson);
+}
+`;
+
+    case 'packet-flow':
+      return `${SHARED_FIELD_HEADER}
+${PACKET_BODY}
+void main() {
+  vec2 cellIdx = floor(gl_FragCoord.xy);
+  vec2 uvCell = (cellIdx + 0.5) / uGridSize;
+  float aspect = uResolution.x / max(uResolution.y, 1.0);
+  vec2 p = (uvCell - 0.5) * vec2(aspect * 2.0, 2.0);
+  float t = uTime * (1.0 - uReducedMotion);
+  vec2 ptrOff = (uPointer - 0.5) * 2.0 * uPointerActive * (1.0 - uReducedMotion);
+  float wakeEnergy;
+  float wakeCrimson;
+  vec2 sampleP = computeSampleP(p, aspect, t, wakeEnergy, wakeCrimson);
+  vec4 s = fieldPacketMatrix(sampleP, t, ptrOff);
+  outCell = finalizeSceneCell(s, p, t, wakeEnergy, wakeCrimson);
+}
+`;
+
+    case 'lab-grid':
+      return `${SHARED_FIELD_HEADER}
+${LAB_BODY}
+void main() {
+  vec2 cellIdx = floor(gl_FragCoord.xy);
+  vec2 uvCell = (cellIdx + 0.5) / uGridSize;
+  float aspect = uResolution.x / max(uResolution.y, 1.0);
+  vec2 p = (uvCell - 0.5) * vec2(aspect * 2.0, 2.0);
+  float t = uTime * (1.0 - uReducedMotion);
+  float wakeEnergy;
+  float wakeCrimson;
+  computeSampleP(p, aspect, t, wakeEnergy, wakeCrimson);
+  vec4 s = fieldLabGrid(cellIdx, p, t);
+  outCell = finalizeSceneCell(s, p, t, wakeEnergy, wakeCrimson);
+}
+`;
+
+    case 'wordmark':
+      return `${SHARED_FIELD_HEADER}
+${WORDMARK_BODY}
+void main() {
+  vec2 cellIdx = floor(gl_FragCoord.xy);
+  vec2 uvCell = (cellIdx + 0.5) / uGridSize;
+  float aspect = uResolution.x / max(uResolution.y, 1.0);
+  vec2 p = (uvCell - 0.5) * vec2(aspect * 2.0, 2.0);
+  float t = uTime * (1.0 - uReducedMotion);
+  vec2 ptrOff = (uPointer - 0.5) * 2.0 * uPointerActive * (1.0 - uReducedMotion);
+  float wakeEnergy;
+  float wakeCrimson;
+  computeSampleP(p, aspect, t, wakeEnergy, wakeCrimson);
+  vec4 s = fieldWordmark3D(uvCell, cellIdx, aspect, t, ptrOff);
+  outCell = finalizeSceneCell(s, p, t, wakeEnergy, wakeCrimson);
+}
+`;
+
+    case 'intro':
+      return `${SHARED_FIELD_HEADER}
+#define CRYSTAL_STEPS ${steps.crystal}
+${CRYSTAL_BODY}
+${INTRO_BODY}
+void main() {
+  vec2 cellIdx = floor(gl_FragCoord.xy);
+  vec2 uvCell = (cellIdx + 0.5) / uGridSize;
+  float aspect = uResolution.x / max(uResolution.y, 1.0);
+  vec2 p = (uvCell - 0.5) * vec2(aspect * 2.0, 2.0);
+  float t = uTime * (1.0 - uReducedMotion);
+  vec4 intro = evaluateIntro(p, uvCell, cellIdx, aspect, t);
+  float atmo = 0.0;
+  if (uEnableDust > 0.5) {
+    float flowA = sampleNoise2(p * 0.14 + vec2(t * 0.008, -t * 0.006));
+    atmo = smoothstep(0.36, 0.85, flowA) * 0.045 * (1.0 - smoothstep(0.01, 0.16, uBlackHole));
+  }
+  float luma = max(intro.x, atmo);
+  outCell = vec4(clamp(luma, 0.0, 1.0), intro.y, max(intro.z, step(0.08, intro.x)), intro.w);
+}
+`;
+  }
+}
+
+export const ASCII_COMPOSITE_FRAGMENT_SHADER = /* glsl */ `#version 300 es
+precision highp float;
+
+out vec4 fragColor;
+
+uniform vec2 uResolution;
+uniform vec2 uCellSize;
+uniform vec2 uGridSize;
+uniform float uOpacity;
+uniform float uTime;
+
+uniform sampler2D uFieldTexFrom;
+uniform sampler2D uFieldTexTo;
+uniform sampler2D uNoiseTex;
+uniform float uMorphActive;     // 0.0 when idle (single FBO), 1.0 during blend (dual FBO)
+uniform float uMorphProgress;   // 0.0 .. 1.0
+
+uniform sampler2D uAtlas;
+uniform float uGlyphCount;
+uniform vec2 uAtlasSlot;
+uniform vec2 uAtlasTexSize;
+uniform float uAtlasPad;
+uniform float uEnableScanlines;
+
+uniform sampler2D uImageTex;
+uniform float uHasImage;
+uniform float uImageMix;
+
+const vec3 COL_INK     = vec3(0.9294, 0.9294, 0.9216); // #EDEDEB
+const vec3 COL_MUTED   = vec3(0.5412, 0.5412, 0.5765); // #8A8A93
+const vec3 COL_CRIMSON = vec3(0.8510, 0.1490, 0.2196); // #D92638
+// Strict brand palette only — zero orange/amber/muddy ember haze
+
+const float BAYER_4X4[16] = float[16](
+   0.0 / 16.0,  8.0 / 16.0,  2.0 / 16.0, 10.0 / 16.0,
+  12.0 / 16.0,  4.0 / 16.0, 14.0 / 16.0,  6.0 / 16.0,
+   3.0 / 16.0, 11.0 / 16.0,  1.0 / 16.0,  9.0 / 16.0,
+  15.0 / 16.0,  7.0 / 16.0, 13.0 / 16.0,  5.0 / 16.0
+);
+
+float bayer4x4(ivec2 cell) {
+  return BAYER_4X4[(cell.x & 3) + ((cell.y & 3) << 2)];
+}
+
+vec2 curlFlowC(vec2 p, float t) {
   float s1 = sin(p.y * 2.4 + t * 0.9);
   float c1 = cos(p.x * 2.2 - t * 0.7);
   float s2 = sin((p.x - p.y) * 1.9 + t * 1.1);
@@ -1117,213 +1387,15 @@ vec2 curlFlow(vec2 p, float t) {
   return vec2(s1 + 0.55 * s2, -c1 + 0.55 * c2);
 }
 
-vec4 evaluateScene(int id, vec2 p, vec2 uvCell, vec2 cellIdx, float aspect, float t, vec2 ptrOff) {
-  if (id == 0) return fieldCrystal3D(p, aspect, t, ptrOff);
-  if (id == 1) return fieldTerrain3D(p, t, ptrOff);
-  if (id == 2) return fieldNexus3D(p, t, ptrOff);
-  if (id == 3) return fieldSaarthi3D(p, t, ptrOff);
-  if (id == 4) return fieldKdg3D(p, t, ptrOff);
-  if (id == 5) return fieldPacketMatrix(p, t, ptrOff);
-  if (id == 6) return fieldLabGrid(cellIdx, p, t);
-  return fieldWordmark3D(uvCell, cellIdx, aspect, t, ptrOff);
+float vnoiseC(vec3 p) {
+  vec2 zOff = vec2(p.z * 0.173, p.z * 0.291);
+  return texture(uNoiseTex, p.xy * 0.125 + zOff).r;
 }
 
-void main() {
-  vec2 cellIdx = floor(gl_FragCoord.xy);
-  vec2 uvCell = (cellIdx + 0.5) / uGridSize;
-
-  float aspect = uResolution.x / max(uResolution.y, 1.0);
-  vec2 p = (uvCell - 0.5) * vec2(aspect * 2.0, 2.0);
-  float t = uTime * (1.0 - uReducedMotion);
-
-  // Smooth parallax offset driven by cursor
-  vec2 ptrOff = (uPointer - 0.5) * 2.0 * uPointerActive * (1.0 - uReducedMotion);
-
-  // Directional cursor ripple wake (deforms sampling slightly along velocity vector)
-  vec2 sampleP = p;
-  float wakeEnergy = 0.0;
-  float wakeCrimson = 0.0;
-
-  if (uPointerActive > 0.01 && uReducedMotion < 0.5) {
-    vec2 ptrP = (uPointer - 0.5) * vec2(aspect * 2.0, 2.0);
-    vec2 toCell = p - ptrP;
-    float velMag = length(uPointerVel);
-    vec2 velDir = velMag > 0.001 ? uPointerVel / velMag : vec2(1.0, 0.0);
-
-    // Elongate wake behind cursor movement direction
-    float along = dot(toCell, velDir);
-    float across = dot(toCell, vec2(-velDir.y, velDir.x));
-    float stretch = 1.0 + clamp(velMag * 2.4, 0.0, 1.6);
-    float wakeDist = length(vec2(along / stretch, across));
-
-    float wakeRadius = 0.24 + clamp(velMag * 0.14, 0.0, 0.16);
-    wakeEnergy = exp(-wakeDist * wakeDist / max(0.015, wakeRadius * wakeRadius * 0.26)) * uPointerActive;
-
-    // Gentle spatial ripple deflection (push field smoothly away from cursor)
-    float rippleWave = sin(wakeDist * 26.0 - t * 6.0) * wakeEnergy * 0.025;
-    sampleP += normalize(toCell + vec2(1e-4)) * (wakeEnergy * 0.035 + rippleWave);
-    wakeCrimson = wakeEnergy;
-  }
-
-  // ---- Intro Mode: Zero overlap with section scenes ----
-  if (uIntroActive > 0.5) {
-    vec4 intro = evaluateIntro(p, uvCell, cellIdx, aspect, t);
-    float flowA = vnoise3(vec3(p * 1.15 + vec2(t * 0.045, -t * 0.03), t * 0.06));
-    float atmo = smoothstep(0.36, 0.85, flowA) * 0.045 * (1.0 - smoothstep(0.05, 0.45, uBlackHole) * 0.7);
-    float luma = max(intro.x, atmo);
-    outCell = vec4(clamp(luma, 0.0, 1.0), intro.y, max(intro.z, step(0.08, intro.x)), intro.w);
-    return;
-  }
-
-  // ---- Single-Scene Liquid Curl-Advection Dissolve -> Reform Pipeline ----
-  // Evaluates ONLY one scene per frame (50% lower peak GPU cost, zero double-shape overlap)
-  // while advecting coordinates through a smooth divergence-free curl field so glyphs
-  // melt into viscous flowing ribbons and coalesce organically into the next 3D shape.
-  float prog = clamp(uMorphProgress, 0.0, 1.0);
-  float fgLuma = 0.0;
-  float fgCrimson = 0.0;
-  float fgEdge = 0.0;
-
-  if (uMorphFrom == uMorphTo || prog <= 0.001) {
-    vec4 s = evaluateScene(uMorphFrom, sampleP, uvCell, cellIdx, aspect, t, ptrOff);
-    fgLuma = s.x;
-    fgCrimson = s.y;
-    fgEdge = s.w;
-  } else if (prog >= 0.999) {
-    vec4 s = evaluateScene(uMorphTo, sampleP, uvCell, cellIdx, aspect, t, ptrOff);
-    fgLuma = s.x;
-    fgCrimson = s.y;
-    fgEdge = s.w;
-  } else {
-    // Shared continuous curl velocity field keeps dissolve, bridge, and reform seamlessly connected
-    vec2 flowVel = curlFlow(sampleP, t + prog * 2.8);
-    float liquidWave = vnoise3(vec3(sampleP * 1.55 - flowVel * 0.65, t * 0.35 + prog * 2.2));
-    // Soft organic wave mask (predominantly smooth liquid noise, tiny 18% grain)
-    float organicBias = liquidWave * 0.82 + hash21(cellIdx) * 0.18;
-
-    // Continuous sweeping ribbon current present across mid-transition
-    float riverEnv = pow(sin(prog * PI), 1.45);
-    float riverField = vnoise3(vec3(sampleP * vec2(1.4, 2.2) - flowVel * (0.9 + prog * 0.8), prog * 3.5 + t * 0.5));
-    float riverStream = smoothstep(0.42, 0.86, riverField) * riverEnv *
-                        smoothstep(1.65, 0.18, length(p * vec2(0.82, 1.1)));
-
-    if (prog < 0.46) {
-      // Melt & advect ONLY sFrom into liquid ribbons (sTo skipped completely!)
-      float dOut = pow(prog / 0.46, 1.25);
-      vec2 advP = sampleP - flowVel * (dOut * 0.48);
-      vec2 advUv = clamp(advP / vec2(aspect * 2.0, 2.0) + 0.5, 0.0, 1.0);
-      vec4 s = evaluateScene(uMorphFrom, advP, advUv, cellIdx, aspect, t, ptrOff);
-
-      float keep = 1.0 - smoothstep(organicBias * 0.55, organicBias * 0.55 + 0.48, dOut * 1.15);
-      float leadEdge = step(0.18, keep) * step(keep, 0.42) * step(0.12, s.x);
-
-      fgLuma = max(s.x * keep, riverStream * 0.62);
-      fgCrimson = max(s.y * keep, max(leadEdge * 0.68, step(0.72, riverStream) * 0.55));
-      fgEdge = max(s.w * keep, riverStream * 0.5);
-    } else if (prog <= 0.54) {
-      // Zero-raymarch pure liquid ASCII current bridge (zero ghost overlap!)
-      float crest = smoothstep(0.55, 0.92, riverField);
-      fgLuma = riverStream * (0.45 + 0.55 * crest);
-      fgCrimson = step(0.78, riverStream) * crest * 0.72;
-      fgEdge = fgLuma;
-    } else {
-      // Coalesce liquid ribbons smoothly into ONLY sTo (sFrom skipped completely!)
-      float dIn = (prog - 0.54) / 0.46;
-      float rem = pow(1.0 - dIn, 1.35);
-      vec2 advP = sampleP + flowVel * (rem * 0.48);
-      vec2 advUv = clamp(advP / vec2(aspect * 2.0, 2.0) + 0.5, 0.0, 1.0);
-      vec4 s = evaluateScene(uMorphTo, advP, advUv, cellIdx, aspect, t, ptrOff);
-
-      float build = smoothstep(organicBias * 0.55, organicBias * 0.55 + 0.48, dIn * 1.15);
-      float lockRim = step(0.72, build) * step(build, 0.92) * step(0.14, s.x);
-
-      fgLuma = max(s.x * build, riverStream * 0.62);
-      fgCrimson = max(s.y * build, max(lockRim * 0.72, step(0.72, riverStream) * 0.55));
-      fgEdge = max(s.w * build, riverStream * 0.5);
-    }
-  }
-
-  // Optional screenshot luminance override for /work/[slug]
-  if (uHasImage > 0.5 && uImageMix > 0.001) {
-    vec2 imgUv = vec2(uvCell.x, 1.0 - uvCell.y);
-    vec3 imgCol = texture(uImageTex, imgUv).rgb;
-    float imgLuma = smoothstep(0.06, 0.92, dot(imgCol, vec3(0.2126, 0.7152, 0.0722)));
-    fgLuma = mix(fgLuma, imgLuma, uImageMix);
-    fgEdge = mix(fgEdge, smoothstep(0.65, 0.95, imgLuma), uImageMix);
-  }
-
-  // Living 3D curl-like atmospheric depth field (4-8% opacity background texture)
-  float flowA = vnoise3(vec3(p * 1.15 + vec2(t * 0.045, -t * 0.03), t * 0.06));
-  float flowB = vnoise3(vec3(p * 2.15 - vec2(t * 0.035, t * 0.05), t * 0.08 + 7.1));
-  float curlField = (flowA * 0.62 + flowB * 0.38);
-  // Radial vignette so outer corners breathe softly without empty void
-  float vig = smoothstep(1.95, 0.35, length(p * vec2(0.75, 1.0)));
-  float atmoLuma = smoothstep(0.32, 0.82, curlField) * (0.04 + 0.045 * vig);
-
-  // Add subtle wake bump into foreground + atmospheric density
-  float wakeBump = wakeEnergy * 0.24;
-  float totalLuma = max(fgLuma, atmoLuma) + wakeBump * (0.35 + 0.65 * fgLuma);
-
-  // Surgical crimson rim illumination inside the decaying cursor wake (<= 2% screen budget)
-  // Only high-luminance ridges, edges, and Fresnel rims ignite — never a blurry red blob!
-  float rimWakeCrimson = wakeCrimson * (fgEdge * 0.95 + smoothstep(0.58, 0.92, fgLuma) * 0.55);
-  float finalCrimson = clamp(max(fgCrimson, rimWakeCrimson), 0.0, 1.0);
-
-  // Encode whether cell is foreground (1.0) or subtle atmospheric field (0.0)
-  float isFg = smoothstep(0.09, 0.20, fgLuma + wakeEnergy * 0.22);
-
-  // Normal mode encodes heatMode=0.0 strictly so palette stays <=2% #D92638
-  outCell = vec4(clamp(totalLuma, 0.0, 1.0), finalCrimson, isFg, 0.0);
-}
-`;
-
-export const ASCII_COMPOSITE_FRAGMENT_SHADER = /* glsl */ `#version 300 es
-precision highp float;
-
-out vec4 fragColor;
-
-uniform vec2 uResolution;      // Canvas device pixels
-uniform vec2 uCellSize;        // Integer device-pixel cell dimensions
-uniform vec2 uGridSize;        // (cols, rows)
-uniform float uOpacity;        // Master opacity (0.0 .. 1.0)
-
-uniform sampler2D uFieldTex;   // Pass 1 cell FBO texture
-uniform sampler2D uAtlas;      // Padded horizontal glyph atlas
-uniform float uGlyphCount;     // 10.0
-uniform vec2 uAtlasSlot;       // (slotW, slotH) in atlas pixels
-uniform vec2 uAtlasTexSize;    // (totalAtlasW, totalAtlasH)
-uniform float uAtlasPad;       // Pad pixels per slot side
-
-// Strict DESIGN.md palette + intro-only Gargantua black-hole ember/orange ramp
-const vec3 COL_INK     = vec3(0.9294, 0.9294, 0.9216); // #EDEDEB
-const vec3 COL_MUTED   = vec3(0.5412, 0.5412, 0.5765); // #8A8A93
-const vec3 COL_CRIMSON = vec3(0.8510, 0.1490, 0.2196); // #D92638
-const vec3 COL_EMBER   = vec3(0.4784, 0.0784, 0.1176); // #7A141E
-const vec3 COL_ORANGE  = vec3(0.9098, 0.3529, 0.1647); // #E85A2A
-const vec3 COL_HOT     = vec3(1.0000, 0.8235, 0.6510); // #FFD2A6
-
-// Classic 4x4 Bayer ordered dithering threshold in [0..1)
-float bayer4x4(ivec2 cell) {
-  int x = cell.x & 3;
-  int y = cell.y & 3;
-  int idx = x + y * 4;
-  // Standard Bayer 4x4 matrix normalized by 16
-  if (idx == 0)  return 0.0 / 16.0;
-  if (idx == 1)  return 8.0 / 16.0;
-  if (idx == 2)  return 2.0 / 16.0;
-  if (idx == 3)  return 10.0 / 16.0;
-  if (idx == 4)  return 12.0 / 16.0;
-  if (idx == 5)  return 4.0 / 16.0;
-  if (idx == 6)  return 14.0 / 16.0;
-  if (idx == 7)  return 6.0 / 16.0;
-  if (idx == 8)  return 3.0 / 16.0;
-  if (idx == 9)  return 11.0 / 16.0;
-  if (idx == 10) return 1.0 / 16.0;
-  if (idx == 11) return 9.0 / 16.0;
-  if (idx == 12) return 15.0 / 16.0;
-  if (idx == 13) return 7.0 / 16.0;
-  if (idx == 14) return 13.0 / 16.0;
-  return 5.0 / 16.0;
+float hash21c(vec2 p) {
+  p = fract(p * vec2(127.1, 311.7));
+  p += dot(p, p + 34.23);
+  return fract(p.x * p.y);
 }
 
 void main() {
@@ -1331,25 +1403,85 @@ void main() {
   ivec2 cellIdx = ivec2(floor(px / uCellSize));
   vec2 cellLocal = fract(px / uCellSize);
 
-  // Strict bounds clamp with integer texelFetch (eliminates UV edge wrapping bugs)
   ivec2 maxIdx = ivec2(uGridSize) - ivec2(1);
   ivec2 safeIdx = clamp(cellIdx, ivec2(0), maxIdx);
-  vec4 cell = texelFetch(uFieldTex, safeIdx, 0);
+  vec4 cell = texelFetch(uFieldTexFrom, safeIdx, 0);
+
+  if (uMorphActive > 0.5) {
+    float aspect = uResolution.x / max(uResolution.y, 1.0);
+    vec2 uvCell = (vec2(safeIdx) + 0.5) / uGridSize;
+    vec2 p = (uvCell - 0.5) * vec2(aspect * 2.0, 2.0);
+    float prog = clamp(uMorphProgress, 0.0, 1.0);
+    float t = uTime;
+
+    // Exact original liquid curl-advection dissolve -> sweeping river bridge -> reform
+    vec2 flowVel = curlFlowC(p, t + prog * 2.8);
+    float liquidWave = vnoiseC(vec3(p * 1.55 - flowVel * 0.65, t * 0.35 + prog * 2.2));
+    float organicBias = liquidWave * 0.82 + hash21c(vec2(safeIdx)) * 0.18;
+
+    float riverEnv = pow(sin(prog * 3.14159265), 1.45);
+    float riverField = vnoiseC(vec3(p * vec2(1.4, 2.2) - flowVel * (0.9 + prog * 0.8), prog * 3.5 + t * 0.5));
+    float riverStream = smoothstep(0.42, 0.86, riverField) * riverEnv *
+                        smoothstep(1.65, 0.18, length(p * vec2(0.82, 1.1)));
+
+    if (prog < 0.46) {
+      float dOut = pow(prog / 0.46, 1.25);
+      vec2 advP = p - flowVel * (dOut * 0.48);
+      vec2 advUv = clamp(advP / vec2(aspect * 2.0, 2.0) + 0.5, 0.0, 1.0);
+      ivec2 advIdx = clamp(ivec2(floor(advUv * uGridSize)), ivec2(0), maxIdx);
+      vec4 s = texelFetch(uFieldTexFrom, advIdx, 0);
+
+      float keep = 1.0 - smoothstep(organicBias * 0.55, organicBias * 0.55 + 0.48, dOut * 1.15);
+      float leadEdge = step(0.18, keep) * step(keep, 0.42) * step(0.12, s.r);
+
+      float fgL = max(s.r * keep, riverStream * 0.62);
+      float fgC = max(s.g * keep, max(leadEdge * 0.68, step(0.72, riverStream) * 0.55));
+      float fgB = smoothstep(0.09, 0.20, fgL);
+      cell = vec4(clamp(fgL, 0.0, 1.0), clamp(fgC, 0.0, 1.0), fgB, 0.0);
+    } else if (prog <= 0.54) {
+      float crest = smoothstep(0.55, 0.92, riverField);
+      float fgL = riverStream * (0.45 + 0.55 * crest);
+      float fgC = step(0.78, riverStream) * crest * 0.72;
+      float fgB = smoothstep(0.09, 0.20, fgL);
+      cell = vec4(clamp(fgL, 0.0, 1.0), clamp(fgC, 0.0, 1.0), fgB, 0.0);
+    } else {
+      float dIn = (prog - 0.54) / 0.46;
+      float rem = pow(1.0 - dIn, 1.35);
+      vec2 advP = p + flowVel * (rem * 0.48);
+      vec2 advUv = clamp(advP / vec2(aspect * 2.0, 2.0) + 0.5, 0.0, 1.0);
+      ivec2 advIdx = clamp(ivec2(floor(advUv * uGridSize)), ivec2(0), maxIdx);
+      vec4 s = texelFetch(uFieldTexTo, advIdx, 0);
+
+      float build = smoothstep(organicBias * 0.55, organicBias * 0.55 + 0.48, dIn * 1.15);
+      float lockRim = step(0.72, build) * step(build, 0.92) * step(0.14, s.r);
+
+      float fgL = max(s.r * build, riverStream * 0.62);
+      float fgC = max(s.g * build, max(lockRim * 0.72, step(0.72, riverStream) * 0.55));
+      float fgB = smoothstep(0.09, 0.20, fgL);
+      cell = vec4(clamp(fgL, 0.0, 1.0), clamp(fgC, 0.0, 1.0), fgB, 0.0);
+    }
+  }
 
   float rawLuma = cell.r;
   float crimsonEnergy = cell.g;
   float isFg = cell.b;
 
+  if (uHasImage > 0.5 && uImageMix > 0.001) {
+    vec2 cellUv = (vec2(safeIdx) + 0.5) / uGridSize;
+    vec3 imgCol = texture(uImageTex, vec2(cellUv.x, 1.0 - cellUv.y)).rgb;
+    float imgLuma = smoothstep(0.06, 0.92, dot(imgCol, vec3(0.2126, 0.7152, 0.0722)));
+    rawLuma = mix(rawLuma, imgLuma, uImageMix);
+    isFg = max(isFg, smoothstep(0.08, 0.2, imgLuma) * uImageMix);
+  }
+
   if (rawLuma < 0.03) {
     discard;
   }
 
-  // 4x4 Bayer ordered dithering before ramp quantization eliminates banding
   float bayer = bayer4x4(safeIdx) - 0.5;
   float ditherScale = mix(0.055, 1.0 / uGlyphCount, isFg);
   float dithered = clamp(rawLuma + bayer * ditherScale * 1.15, 0.0, 0.999);
 
-  // Background atmosphere uses strictly low-density glyphs (indices 0..2: dot/colon)
   float bucket;
   if (isFg < 0.15) {
     bucket = floor(clamp(dithered * 3.0 / 0.16, 0.0, 2.999));
@@ -1357,7 +1489,6 @@ void main() {
     bucket = floor(clamp((dithered - 0.03) / 0.97, 0.0, 0.999) * uGlyphCount);
   }
 
-  // Sample strictly inside padded glyph slot (zero cross-glyph bleeding!)
   float innerW = uAtlasSlot.x - uAtlasPad * 2.0;
   float innerH = uAtlasSlot.y - uAtlasPad * 2.0;
   float atlasPxX = bucket * uAtlasSlot.x + uAtlasPad + cellLocal.x * innerW;
@@ -1369,25 +1500,20 @@ void main() {
     discard;
   }
 
-  // Subtle ~3.5% ultra-fine phosphor scanline modulation for tactile warmth
-  float scanline = 1.0 - 0.035 * step(1.0, mod(px.y, 2.0));
+  float scanline = uEnableScanlines > 0.5 ? (1.0 - 0.035 * step(1.0, mod(px.y, 2.0))) : 1.0;
 
-  // Crisp editorial ramp coloring + intro-only black-hole thermal gradient
   float rawHeatMode = cell.a;
   vec3 tint = mix(COL_MUTED, COL_INK, smoothstep(0.16, 0.80, rawLuma));
 
   if (rawHeatMode > 0.05) {
-    vec3 bhCol = mix(COL_EMBER, COL_CRIMSON, smoothstep(0.28, 0.56, crimsonEnergy));
-    bhCol = mix(bhCol, COL_ORANGE, smoothstep(0.56, 0.78, crimsonEnergy));
-    bhCol = mix(bhCol, COL_HOT, smoothstep(0.78, 0.92, crimsonEnergy));
-    // White-hole incandescent core at peak energy
-    bhCol = mix(bhCol, vec3(1.0), smoothstep(0.92, 1.0, crimsonEnergy));
-    tint = mix(tint, bhCol, clamp(rawHeatMode, 0.0, 1.0) * smoothstep(0.15, 0.35, crimsonEnergy));
+    // Crisp #EDEDEB / #8A8A93 base with surgical #D92638 strictly on high-shear edges
+    vec3 bhCol = crimsonEnergy > 0.93 ? COL_INK : COL_CRIMSON;
+    float crimsonMask = smoothstep(0.46, 0.68, crimsonEnergy);
+    tint = mix(tint, bhCol, clamp(rawHeatMode, 0.0, 1.0) * crimsonMask);
   } else {
     tint = mix(tint, COL_CRIMSON, smoothstep(0.28, 0.82, crimsonEnergy));
   }
 
-  // Foreground carries crisp contrast; atmospheric background stays 4-9% airy depth
   float alphaBase = mix(
     clamp(rawLuma * 1.05, 0.04, 0.11),
     clamp(0.26 + rawLuma * 0.74, 0.0, 1.0),

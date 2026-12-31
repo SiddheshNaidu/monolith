@@ -1,12 +1,14 @@
-import type { Metadata, Viewport } from 'next';
+﻿import type { Metadata, Viewport } from 'next';
 import { IBM_Plex_Mono } from 'next/font/google';
 import localFont from 'next/font/local';
 import type { ReactNode } from 'react';
 import { AudioProvider } from '@/components/audio/AudioProvider';
+import { BootShell } from '@/components/motion/BootShell';
 import { MotionProvider } from '@/components/motion/MotionProvider';
 import { SITE_CONFIG } from '@/config/site';
 import './globals.css';
 
+// Load only actively used weights (400 & 500) to trim cold-load preloaded font bytes
 const switzer = localFont({
   src: [
     {
@@ -19,11 +21,6 @@ const switzer = localFont({
       weight: '500',
       style: 'normal',
     },
-    {
-      path: './fonts/Switzer-Semibold.woff2',
-      weight: '600',
-      style: 'normal',
-    },
   ],
   variable: '--font-switzer',
   display: 'swap',
@@ -32,7 +29,7 @@ const switzer = localFont({
 
 const ibmPlexMono = IBM_Plex_Mono({
   subsets: ['latin'],
-  weight: ['400', '500', '600'],
+  weight: ['400', '500'],
   variable: '--font-ibm-plex-mono',
   display: 'swap',
   preload: true,
@@ -77,6 +74,7 @@ export default function RootLayout({
       className={`${switzer.variable} ${ibmPlexMono.variable} bg-canvas text-ink`}
     >
       <body className="bg-canvas text-ink font-sans antialiased">
+        <BootShell />
         <AudioProvider>
           <MotionProvider>{children}</MotionProvider>
         </AudioProvider>

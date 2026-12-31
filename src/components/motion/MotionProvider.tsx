@@ -25,6 +25,7 @@ import {
   resolveRouteProfile,
 } from '@/config/ascii-choreography';
 import type { AsciiEngineController } from '@/lib/ascii/engine';
+import { markIntroSeen, shouldBypassIntroForDevice } from '@/lib/ascii/quality';
 import type { AsciiIntroState, AsciiMorphId } from '@/types/ascii';
 
 gsap.registerPlugin(ScrollTrigger);
@@ -80,11 +81,12 @@ export function useMotion(): MotionContextValue {
 
 export function MotionProvider({ children }: { readonly children: ReactNode }) {
   const pathname = usePathname();
-  const { entryResolved } = useAudio();
+  const { entryResolved, enterSilent } = useAudio();
   const [engine, setEngine] = useState<AsciiEngineController | null>(null);
   const [reducedMotion, setReducedMotion] = useState(false);
   const [preloaderDone, setPreloaderDone] = useState<boolean>(pathname !== '/');
   const [heroRevealed, setHeroRevealed] = useState<boolean>(pathname !== '/');
+  const [instantReveal, setInstantReveal] = useState<boolean>(false);
 
   const engineRef = useRef<AsciiEngineController | null>(null);
   const lenisRef = useRef<Lenis | null>(null);
@@ -95,9 +97,141 @@ export function MotionProvider({ children }: { readonly children: ReactNode }) {
 
   useEffect(() => {
     engineRef.current = engine;
-  }, [engine]);
+    if (engine && pathname === '/' && !preloaderDone && shouldBypassIntroForDevice(engine.gpuRenderer)) {
+      markIntroSeen();
+      engine.setIntroState(INACTIVE_INTRO);
+      engine.setMorph(PRELOADER_CONFIG.targetMorph, PRELOADER_CONFIG.targetMorph, 0);
+      engine.setOpacity(PRELOADER_CONFIG.targetOpacity);
+      opacityProxyRef.current.value = PRELOADER_CONFIG.targetOpacity;
+      const raf = window.requestAnimationFrame(() => {
+        enterSilent();
+        setInstantReveal(true);
+        setHeroRevealed(true);
+        setPreloaderDone(true);
+      });
+      return () => window.cancelAnimationFrame(raf);
+    }
+  }, [engine, enterSilent, pathname, preloaderDone]);
 
   // Prevent browser scroll restoration from jumping straight to mid-page/#work after reload
+  // Drive SSR #boot-shell real-time eclipse progress & Totality exit as soon as
+  // Pass 2 + ONLY the Priority 1 opening program are ready and have drawn Frame 1.
+  useEffect(() => {
+    const win = window as unknown as {
+      __sidBypassEffects?: boolean;
+      __sidBootSettled?: boolean;
+    };
+
+    let bootFinished = false;
+
+    const finishBootShell = (immediate: boolean) => {
+      if (bootFinished) return;
+      bootFinished = true;
+      const shell = document.getElementById('boot-shell');
+      if (!shell || shell.getAttribute('data-boot-state') === 'done') {
+        win.__sidBootSettled = true;
+        window.dispatchEvent(new CustomEvent('sid:boot-settled'));
+        engineRef.current?.startBackgroundCompiles();
+        return;
+      }
+
+      shell.style.setProperty('--boot-progress', '1');
+
+      if (immediate) {
+        shell.setAttribute('data-boot-state', 'done');
+        win.__sidBootSettled = true;
+        window.dispatchEvent(new CustomEvent('sid:boot-settled'));
+        engineRef.current?.startBackgroundCompiles();
+        return;
+      }
+
+      if (shell.getAttribute('data-boot-state') !== 'exiting') {
+        shell.setAttribute('data-boot-state', 'exiting');
+      }
+
+      window.setTimeout(() => {
+        win.__sidBootSettled = true;
+        window.dispatchEvent(new CustomEvent('sid:boot-settled'));
+      }, 520);
+      window.setTimeout(() => {
+        shell.setAttribute('data-boot-state', 'done');
+        engineRef.current?.startBackgroundCompiles();
+      }, 920);
+    };
+
+    const handleBypass = () => {
+      markIntroSeen();
+      enterSilent();
+      engineRef.current?.setQualityOverride('lite');
+      engineRef.current?.setIntroState(INACTIVE_INTRO);
+      engineRef.current?.setMorph(
+        PRELOADER_CONFIG.targetMorph,
+        PRELOADER_CONFIG.targetMorph,
+        0,
+      );
+      engineRef.current?.setOpacity(PRELOADER_CONFIG.targetOpacity);
+      setInstantReveal(true);
+      setHeroRevealed(true);
+      setPreloaderDone(true);
+      finishBootShell(false);
+    };
+
+    if (win.__sidBypassEffects) {
+      const raf = window.requestAnimationFrame(handleBypass);
+      return () => window.cancelAnimationFrame(raf);
+    }
+
+    window.addEventListener('sid:bypass-effects', handleBypass);
+
+    if (
+      pathname !== '/' ||
+      document.documentElement.getAttribute('data-boot-skip') === '1'
+    ) {
+      finishBootShell(true);
+      return () => window.removeEventListener('sid:bypass-effects', handleBypass);
+    }
+
+    if (!engine) {
+      return () => window.removeEventListener('sid:bypass-effects', handleBypass);
+    }
+
+    let cancelled = false;
+    let rafId = 0;
+    const MIN_ECLIPSE_MS = 1650;
+    const bootStartMs = performance.now();
+    let lastProgress = -1;
+
+    const watchProgress = (nowMs: number) => {
+      if (cancelled || bootFinished) return;
+      const realProgress = engine.bootProgress;
+      const timeProgress = Math.min(1, (nowMs - bootStartMs) / MIN_ECLIPSE_MS);
+      // Pace the eclipse calmly even when local/cached packages finish early
+      const visualProgress = Math.max(0.12, Math.min(realProgress, timeProgress));
+      if (Math.abs(visualProgress - lastProgress) >= 0.01) {
+        lastProgress = visualProgress;
+        const shell = document.getElementById('boot-shell');
+        if (shell) {
+          shell.style.setProperty('--boot-progress', visualProgress.toFixed(2));
+        }
+      }
+      if (engine.isFirstFrameReady && timeProgress >= 1) {
+        rafId = window.requestAnimationFrame(() => {
+          if (!cancelled) finishBootShell(false);
+        });
+        return;
+      }
+      rafId = window.requestAnimationFrame(watchProgress);
+    };
+
+    rafId = window.requestAnimationFrame(watchProgress);
+
+    return () => {
+      cancelled = true;
+      window.cancelAnimationFrame(rafId);
+      window.removeEventListener('sid:bypass-effects', handleBypass);
+    };
+  }, [engine, enterSilent, pathname]);
+
   useEffect(() => {
     if (typeof window !== 'undefined' && 'scrollRestoration' in window.history) {
       window.history.scrollRestoration = 'manual';
@@ -124,7 +258,10 @@ export function MotionProvider({ children }: { readonly children: ReactNode }) {
     const media = window.matchMedia('(prefers-reduced-motion: reduce)');
     const syncReducedRaf = window.requestAnimationFrame(() => {
       setReducedMotion(media.matches);
-      if (media.matches) {
+      if (media.matches || (window.location.pathname === '/' && shouldBypassIntroForDevice())) {
+        markIntroSeen();
+        enterSilent();
+        setInstantReveal(true);
         setHeroRevealed(true);
         setPreloaderDone(true);
       }
@@ -153,6 +290,7 @@ export function MotionProvider({ children }: { readonly children: ReactNode }) {
     gsap.ticker.lagSmoothing(0);
 
     const onTick = (timeSec: number) => {
+      if (document.hidden) return;
       if (localLenis) {
         localLenis.raf(timeSec * 1000);
       }
@@ -171,7 +309,7 @@ export function MotionProvider({ children }: { readonly children: ReactNode }) {
         lenisRef.current = null;
       }
     };
-  }, []);
+  }, [enterSilent]);
 
   // Route-change scroll reset ONLY on pathname transitions (never when loader/entry state changes!)
   useEffect(() => {
@@ -217,6 +355,14 @@ export function MotionProvider({ children }: { readonly children: ReactNode }) {
     activeEngine.setImageSource(null, 0);
 
     if (pathname === '/' && !preloaderDone) {
+      if (shouldBypassIntroForDevice(activeEngine.gpuRenderer)) {
+        activeEngine.setMode('active');
+        activeEngine.setIntroState(INACTIVE_INTRO);
+        activeEngine.setMorph(PRELOADER_CONFIG.targetMorph, PRELOADER_CONFIG.targetMorph, 0);
+        activeEngine.setOpacity(PRELOADER_CONFIG.targetOpacity);
+        opacityProxyRef.current.value = PRELOADER_CONFIG.targetOpacity;
+        return;
+      }
       activeEngine.setMode('active');
       activeEngine.setMorph('wordmark', 'wordmark', 0);
       if (!entryResolved) {
@@ -308,6 +454,7 @@ export function MotionProvider({ children }: { readonly children: ReactNode }) {
       activeEngine.setOpacity(PRELOADER_CONFIG.targetOpacity);
       opacityProxyRef.current.value = PRELOADER_CONFIG.targetOpacity;
     }
+    markIntroSeen();
     setHeroRevealed(true);
     setPreloaderDone(true);
   }, [pathname]);
@@ -353,7 +500,7 @@ export function MotionProvider({ children }: { readonly children: ReactNode }) {
 
       <div
         inert={!heroRevealed ? true : undefined}
-        className={`transition-opacity duration-500 ${
+        className={`${instantReveal ? '' : 'transition-opacity duration-500 '}${
           heroRevealed ? 'opacity-100' : 'pointer-events-none opacity-0'
         }`}
       >

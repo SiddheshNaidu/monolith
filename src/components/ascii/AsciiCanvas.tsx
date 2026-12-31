@@ -1,4 +1,4 @@
-'use client';
+﻿'use client';
 
 import { useEffect, useRef, useState } from 'react';
 import {
@@ -10,10 +10,6 @@ import type { AsciiMorphId } from '@/types/ascii';
 export interface AsciiCanvasProps {
   readonly initialMorph?: AsciiMorphId;
   readonly initialOpacity?: number;
-  /**
-   * Set true in Phase 3+ when gsap.ticker owns the single unified RAF loop.
-   * When false (Phase 2 standalone QA), AsciiCanvas runs a single clean RAF loop.
-   */
   readonly externalDriver?: boolean;
   readonly className?: string;
   readonly onEngineReady?: (engine: AsciiEngineController | null) => void;
@@ -40,69 +36,130 @@ export function AsciiCanvas({
     const canvas = canvasRef.current;
     if (!canvas) return;
 
-    const engine = new AsciiEngine(canvas);
-    engine.setMorph(initMorphRef.current, initMorphRef.current, 0);
-    engine.setOpacity(initOpacityRef.current);
-    setBackendLabel(engine.backend);
-    onEngineReadyRef.current?.(engine);
+    let cancelled = false;
+    let initRaf = 0;
+    let initTimer = 0;
+    let cleanupFns: Array<() => void> = [];
+    let engineInstance: AsciiEngine | null = null;
 
-    // Sync system prefers-reduced-motion preference cleanly
-    const mediaQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
-    engine.setReducedMotion(mediaQuery.matches);
-    const handleMotionChange = (event: MediaQueryListEvent) => {
-      engine.setReducedMotion(event.matches);
-    };
-    mediaQuery.addEventListener('change', handleMotionChange);
+    const bootEngine = () => {
+      if (cancelled || !canvas.isConnected) return;
 
-    // ResizeObserver for crisp DPR-aligned cell metrics on viewport changes
-    const resizeObserver = new ResizeObserver((entries) => {
-      const entry = entries[0];
-      if (!entry) return;
-      const { width, height } = entry.contentRect;
-      engine.resize(width, height, window.devicePixelRatio || 1);
-    });
-    resizeObserver.observe(canvas);
+      const engine = new AsciiEngine(canvas);
+      engineInstance = engine;
+      engine.setMorph(initMorphRef.current, initMorphRef.current, 0);
+      engine.setOpacity(initOpacityRef.current);
+      setBackendLabel(engine.backend);
+      onEngineReadyRef.current?.(engine);
 
-    // Pointer listeners only on fine-pointer devices (zero touch overhead)
-    const finePointer = window.matchMedia('(pointer: fine)').matches;
-    const handlePointerMove = (event: PointerEvent) => {
-      const rect = canvas.getBoundingClientRect();
-      if (rect.width <= 0 || rect.height <= 0) return;
-      const xNorm = (event.clientX - rect.left) / rect.width;
-      const yNorm = (event.clientY - rect.top) / rect.height;
-      engine.setPointer(xNorm, yNorm, true);
-    };
-    const handlePointerLeave = () => {
-      engine.setPointer(0.5, 0.5, false);
-    };
+      const mediaQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
+      let isReduced = mediaQuery.matches;
+      engine.setReducedMotion(isReduced);
 
-    if (finePointer) {
-      window.addEventListener('pointermove', handlePointerMove, { passive: true });
-      document.addEventListener('pointerleave', handlePointerLeave);
-    }
+      // Cache fixed-canvas dimensions so pointermove never forces layout via getBoundingClientRect()
+      let cachedW = Math.max(1, window.innerWidth);
+      let cachedH = Math.max(1, window.innerHeight);
 
-    // Standalone RAF loop only when no external gsap.ticker drives the engine
-    let rafId: number | null = null;
-    if (!externalDriver) {
-      const tick = (nowMs: number) => {
-        engine.step(nowMs);
+      const resizeObserver = new ResizeObserver((entries) => {
+        const entry = entries[0];
+        if (!entry) return;
+        const { width, height } = entry.contentRect;
+        cachedW = Math.max(1, width);
+        cachedH = Math.max(1, height);
+        engine.resize(cachedW, cachedH, window.devicePixelRatio || 1);
+      });
+      resizeObserver.observe(canvas);
+
+      const finePointer = window.matchMedia('(pointer: fine)').matches;
+      const handlePointerMove = (event: PointerEvent) => {
+        if (isReduced || cachedW <= 0 || cachedH <= 0) return;
+        const xNorm = event.clientX / cachedW;
+        const yNorm = event.clientY / cachedH;
+        engine.setPointer(xNorm, yNorm, true);
+      };
+      const handlePointerLeave = () => {
+        engine.setPointer(0.5, 0.5, false);
+      };
+
+      const handleMotionChange = (event: MediaQueryListEvent) => {
+        isReduced = event.matches;
+        engine.setReducedMotion(event.matches);
+      };
+      mediaQuery.addEventListener('change', handleMotionChange);
+
+      if (finePointer) {
+        window.addEventListener('pointermove', handlePointerMove, { passive: true });
+        document.addEventListener('pointerleave', handlePointerLeave);
+      }
+
+      let rafId: number | null = null;
+      const startLoop = () => {
+        if (externalDriver || rafId !== null || document.hidden || isReduced) return;
+        const tick = (nowMs: number) => {
+          if (document.hidden || isReduced) {
+            rafId = null;
+            return;
+          }
+          engine.step(nowMs);
+          rafId = window.requestAnimationFrame(tick);
+        };
         rafId = window.requestAnimationFrame(tick);
       };
-      rafId = window.requestAnimationFrame(tick);
-    }
+      const stopLoop = () => {
+        if (rafId !== null) {
+          window.cancelAnimationFrame(rafId);
+          rafId = null;
+        }
+      };
+
+      const handleVisibilityChange = () => {
+        if (document.hidden) {
+          stopLoop();
+        } else {
+          engine.resume();
+          startLoop();
+        }
+      };
+      if (!externalDriver) {
+        document.addEventListener('visibilitychange', handleVisibilityChange);
+        startLoop();
+      }
+
+      cleanupFns = [
+        stopLoop,
+        () => {
+          if (!externalDriver) {
+            document.removeEventListener('visibilitychange', handleVisibilityChange);
+          }
+        },
+        () => mediaQuery.removeEventListener('change', handleMotionChange),
+        () => resizeObserver.disconnect(),
+        () => {
+          if (finePointer) {
+            window.removeEventListener('pointermove', handlePointerMove);
+            document.removeEventListener('pointerleave', handlePointerLeave);
+          }
+        },
+      ];
+    };
+
+    // Yield 1 painted frame + macrotask so #boot-shell CSS compositor animation is running
+    // smoothly before synchronous WebGL2 shader compile & atlas generation touch the GPU.
+    initRaf = window.requestAnimationFrame(() => {
+      if (cancelled) return;
+      initTimer = window.setTimeout(bootEngine, 0);
+    });
 
     return () => {
-      if (rafId !== null) {
-        window.cancelAnimationFrame(rafId);
+      cancelled = true;
+      window.cancelAnimationFrame(initRaf);
+      window.clearTimeout(initTimer);
+      cleanupFns.forEach((fn) => fn());
+      if (engineInstance) {
+        onEngineReadyRef.current?.(null);
+        engineInstance.dispose();
+        engineInstance = null;
       }
-      mediaQuery.removeEventListener('change', handleMotionChange);
-      resizeObserver.disconnect();
-      if (finePointer) {
-        window.removeEventListener('pointermove', handlePointerMove);
-        document.removeEventListener('pointerleave', handlePointerLeave);
-      }
-      onEngineReadyRef.current?.(null);
-      engine.dispose();
     };
   }, [externalDriver]);
 

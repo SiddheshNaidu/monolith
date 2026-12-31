@@ -1,7 +1,8 @@
 'use client';
 
 import { usePathname } from 'next/navigation';
-import { useEffect, useRef, type JSX } from 'react';
+import { useEffect, useRef, useState, type JSX } from 'react';
+import { AsciiDecodeText } from '@/components/motion/AsciiDecodeText';
 import { useAudio } from '@/components/audio/AudioProvider';
 
 /**
@@ -13,6 +14,25 @@ export function SoundEntrySlate(): JSX.Element | null {
   const { entryResolved, enterWithSound, enterSilent } = useAudio();
   const soundButtonRef = useRef<HTMLButtonElement | null>(null);
   const silentButtonRef = useRef<HTMLButtonElement | null>(null);
+  const [bootSettled, setBootSettled] = useState<boolean>(false);
+
+  useEffect(() => {
+    if (
+      document.documentElement.getAttribute('data-boot-skip') === '1' ||
+      (window as unknown as { __sidBootSettled?: boolean }).__sidBootSettled
+    ) {
+      const raf = window.requestAnimationFrame(() => setBootSettled(true));
+      return () => window.cancelAnimationFrame(raf);
+    }
+    const onSettled = () => setBootSettled(true);
+    window.addEventListener('sid:boot-settled', onSettled, { once: true });
+    // Safety fallback in case boot shell was already removed
+    const timer = window.setTimeout(() => setBootSettled(true), 8000);
+    return () => {
+      window.removeEventListener('sid:boot-settled', onSettled);
+      window.clearTimeout(timer);
+    };
+  }, []);
 
   const isVisible = pathname === '/' && !entryResolved;
 
@@ -88,12 +108,17 @@ export function SoundEntrySlate(): JSX.Element | null {
     >
       {/* Centered minimal control block — zero margin chrome */}
       <div className="mx-auto flex w-full max-w-xl flex-col items-start gap-8 sm:items-center sm:text-center">
-        <p
+        <AsciiDecodeText
+          as="p"
           id="sound-entry-desc"
-          className="font-mono text-sm uppercase tracking-[0.12em] text-ink sm:text-base"
-        >
-          EXPERIENCE DESIGNED WITH PROCEDURAL SOUND.
-        </p>
+          text="EXPERIENCE DESIGNED WITH PROCEDURAL SOUND."
+          trigger="mount"
+          ready={bootSettled}
+          durationMs={1900}
+          steady={true}
+          crimsonLead={true}
+          className={`font-mono text-sm uppercase tracking-[0.12em] text-ink transition-opacity duration-150 sm:text-base ${bootSettled ? 'opacity-100' : 'opacity-0'}`}
+        />
 
         <div className="flex w-full flex-col gap-3 sm:w-auto sm:flex-row sm:items-center sm:gap-4">
           <button

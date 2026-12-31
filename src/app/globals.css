@@ -212,3 +212,178 @@ html.lenis body {
     scroll-behavior: auto !important;
   }
 }
+
+/* ---------------------------------------------------------------------------
+   Frame-0 SSR Boot Shell — Typographic Solar Occultation (GPU compositor only)
+   --------------------------------------------------------------------------- */
+html[data-boot-skip="1"] #boot-shell,
+#boot-shell[data-boot-state="done"] {
+  display: none !important;
+}
+
+#boot-shell {
+  contain: strict;
+  isolation: isolate;
+  transition: opacity 420ms ease-out 480ms;
+  will-change: opacity;
+}
+
+.boot-eclipse {
+  contain: layout paint;
+}
+
+.boot-corona {
+  opacity: 0.9;
+  animation: boot-corona-breathe 3.6s ease-in-out infinite alternate;
+  transition: opacity 550ms cubic-bezier(0.22, 1, 0.36, 1);
+  will-change: opacity;
+}
+
+.boot-totality-wrap {
+  transform: scale(1);
+  transition: transform 620ms cubic-bezier(0.22, 1, 0.36, 1);
+  will-change: transform;
+}
+
+.boot-disc {
+  transform: translate3d(calc((1 - var(--boot-progress, 0.12)) * -108%), 0, 0) scale(calc(0.92 + var(--boot-progress, 0.12) * 0.12));
+  transition: transform 650ms cubic-bezier(0.22, 1, 0.36, 1);
+  will-change: transform;
+}
+
+.boot-bead {
+  animation: boot-bead-pulse 1.8s ease-in-out infinite;
+  transition: opacity 180ms ease-out;
+  will-change: opacity, transform;
+}
+
+.boot-copy-stack {
+  transition: opacity 380ms ease-out, transform 380ms cubic-bezier(0.22, 1, 0.36, 1);
+  will-change: opacity, transform;
+}
+
+.boot-msg {
+  grid-area: 1 / 1;
+  opacity: 0;
+  will-change: opacity;
+}
+
+.boot-msg-1 {
+  animation: boot-msg-1 1.85s ease-out forwards;
+}
+
+.boot-msg-2 {
+  animation: boot-msg-2 2.25s ease-out 1.8s forwards;
+}
+
+.boot-msg-3 {
+  animation: boot-msg-3 2.55s ease-out 4.0s forwards;
+}
+
+.boot-msg-4 {
+  animation: boot-msg-4 0.35s ease-out 6.5s forwards;
+}
+
+.boot-bypass-btn {
+  opacity: 0;
+  pointer-events: none;
+  animation: boot-bypass-reveal 0.35s ease-out 6.5s forwards;
+  will-change: opacity;
+}
+
+#boot-shell[data-boot-state="exiting"] {
+  opacity: 0;
+  pointer-events: none;
+}
+
+#boot-shell[data-boot-state="exiting"] .boot-disc {
+  transform: translate3d(0%, 0%, 0) scale(1.06);
+}
+
+#boot-shell[data-boot-state="exiting"] .boot-totality-wrap {
+  transform: scale(1.32);
+}
+
+#boot-shell[data-boot-state="exiting"] .boot-corona {
+  animation: none;
+  opacity: 0;
+}
+
+#boot-shell[data-boot-state="exiting"] .boot-bead {
+  animation: none;
+  opacity: 0;
+}
+
+#boot-shell[data-boot-state="exiting"] .boot-copy-stack,
+#boot-shell[data-boot-state="exiting"] .boot-bypass-btn {
+  opacity: 0;
+  transform: translate3d(0, -6px, 0);
+}
+
+@keyframes boot-eclipse-drift {
+  0% {
+    transform: translate3d(-34%, 0%, 0) scale(0.92);
+  }
+  50% {
+    transform: translate3d(0%, 0%, 0) scale(1);
+  }
+  100% {
+    transform: translate3d(34%, 0%, 0) scale(0.92);
+  }
+}
+
+@keyframes boot-corona-breathe {
+  0% {
+    opacity: 0.68;
+  }
+  100% {
+    opacity: 1;
+  }
+}
+
+@keyframes boot-bead-pulse {
+  0%, 100% {
+    opacity: 0.4;
+    transform: translate3d(0, -50%, 0) scale(0.85);
+  }
+  50% {
+    opacity: 1;
+    transform: translate3d(0, -50%, 0) scale(1.3);
+  }
+}
+
+@keyframes boot-msg-1 {
+  0% { opacity: 1; }
+  88% { opacity: 1; }
+  100% { opacity: 0; }
+}
+
+@keyframes boot-msg-2 {
+  0% { opacity: 0; }
+  12% { opacity: 1; }
+  88% { opacity: 1; }
+  100% { opacity: 0; }
+}
+
+@keyframes boot-msg-3 {
+  0% { opacity: 0; }
+  12% { opacity: 1; }
+  88% { opacity: 1; }
+  100% { opacity: 0; }
+}
+
+@keyframes boot-msg-4 {
+  0% { opacity: 0; }
+  100% { opacity: 1; }
+}
+
+@keyframes boot-bypass-reveal {
+  0% { opacity: 0; pointer-events: none; }
+  100% { opacity: 1; pointer-events: auto; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  #boot-shell {
+    display: none !important;
+  }
+}

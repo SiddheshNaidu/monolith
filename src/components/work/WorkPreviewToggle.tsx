@@ -60,6 +60,7 @@ export function WorkPreviewToggle({
   const [asciiReady, setAsciiReady] = useState(false);
 
   const stageRef = useRef<HTMLDivElement | null>(null);
+  const stageRectRef = useRef<DOMRect | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const sourceRef = useRef<HTMLCanvasElement | HTMLImageElement | null>(null);
   const gridRef = useRef<AsciiGridSnapshot | null>(null);
@@ -160,6 +161,7 @@ export function WorkPreviewToggle({
     if (!stage || !canvas || !source) return;
 
     const rect = stage.getBoundingClientRect();
+    stageRectRef.current = rect;
     const w = Math.max(1, Math.round(rect.width));
     const h = Math.max(1, Math.round(rect.height));
     const dpr = Math.min(Math.max(window.devicePixelRatio || 1, 1), 2);
@@ -258,11 +260,19 @@ export function WorkPreviewToggle({
     };
   }, [drawFrame, hasLiveScreenshot, mode, rebuildGrid, screenshot, slug, startLoop, stopLoop]);
 
+  const handlePointerEnter = () => {
+    const stage = stageRef.current;
+    if (stage) {
+      stageRectRef.current = stage.getBoundingClientRect();
+    }
+  };
+
   const handlePointerMove = (event: React.PointerEvent<HTMLDivElement>) => {
     if (mode !== 'ascii' || reducedMotionRef.current) return;
     const stage = stageRef.current;
     if (!stage) return;
-    const rect = stage.getBoundingClientRect();
+    const rect = stageRectRef.current ?? stage.getBoundingClientRect();
+    stageRectRef.current = rect;
     pointerRef.current = {
       x: event.clientX - rect.left,
       y: event.clientY - rect.top,
@@ -348,6 +358,7 @@ export function WorkPreviewToggle({
       {/* Locked 16:9 viewport container — zero CLS on mode switch */}
       <div
         ref={stageRef}
+        onPointerEnter={handlePointerEnter}
         onPointerMove={handlePointerMove}
         onPointerLeave={handlePointerLeave}
         className="relative aspect-[16/9] w-full overflow-hidden border border-hairline bg-canvas"

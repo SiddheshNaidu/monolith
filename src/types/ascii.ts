@@ -1,4 +1,4 @@
-export const ASCII_DENSITY_RAMP = '`.:-=+*#%@' as const;
+﻿export const ASCII_DENSITY_RAMP = '`.:-=+*#%@' as const;
 
 export const ASCII_MORPH_IDS = [
   'shield',
@@ -13,9 +13,35 @@ export const ASCII_MORPH_IDS = [
 
 export type AsciiMorphId = (typeof ASCII_MORPH_IDS)[number];
 
+export type AsciiShaderKey = AsciiMorphId | 'intro';
+
+export type AsciiProgramStatus = 'queued' | 'compiling' | 'ready' | 'error';
+
+export interface AsciiProgramTelemetry {
+  readonly key: AsciiShaderKey;
+  readonly status: AsciiProgramStatus;
+  readonly compileMs: number;
+}
+
 export type AsciiCanvasMode = 'active' | 'ambient' | 'paused';
 
 export type AsciiRendererBackend = 'webgl2' | 'canvas2d' | 'none';
+
+export type AsciiQualityTier = 'high' | 'balanced' | 'lite';
+
+export type AsciiQualityOverride = 'auto' | AsciiQualityTier;
+
+export interface AsciiQualityProfile {
+  readonly tier: AsciiQualityTier;
+  readonly dprCap: number;
+  readonly desktopCellPx: number;
+  readonly mobileCellPx: number;
+  readonly rayStepsCrystal: number;
+  readonly rayStepsTerrain: number;
+  readonly rayStepsNexus: number;
+  readonly enableDust: boolean;
+  readonly enableScanlines: boolean;
+}
 
 export interface AsciiRouteProfile {
   readonly mode: AsciiCanvasMode;
@@ -48,12 +74,19 @@ export interface AsciiIntroState {
   readonly crimsonSweep: number;   // 0..1 smooth crimson sweep across all 8 letters
   readonly blackHole: number;      // 0..1 black hole appears at bottom-right & sucks H->S in
   readonly bhRise: number;         // 0..1 black hole rises toward navbar, spins fast -> white hole
-  readonly whiteHoleBurst: number; // 0..1 white hole ejects ASCII glyphs everywhere across hero
+  readonly whiteHoleBurst: number; // 0..1 white hole erupts ASCII glyphs everywhere across hero
   readonly magnetPull: number;     // 0..1 hero crystal magnet pulls floating glyphs into monolith
 }
 
 export interface AsciiDebugSnapshot {
   readonly backend: AsciiRendererBackend;
+  readonly tier: AsciiQualityTier;
+  readonly tierOverride: AsciiQualityOverride;
+  readonly gpuRenderer: string;
+  readonly compileTimeMs: number;
+  readonly raySteps: number;
+  readonly enableDust: boolean;
+  readonly enableScanlines: boolean;
   readonly fps: number;
   readonly frameTimeMs: number;
   readonly cols: number;
@@ -63,4 +96,6 @@ export interface AsciiDebugSnapshot {
   readonly targetMorph: AsciiMorphId;
   readonly blendProgress: number;
   readonly mode: AsciiCanvasMode;
+  readonly parallelCompile: boolean;
+  readonly programs: readonly AsciiProgramTelemetry[];
 }

@@ -1,4 +1,4 @@
-'use client';
+﻿'use client';
 
 import gsap from 'gsap';
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
@@ -25,7 +25,8 @@ function getIsFinePointer(): boolean {
 
 /**
  * Precision crosshair reticle (`+`) strictly for fine-pointer devices.
- * Clamped gentle magnetic pull (never yanks away on wide table rows!).
+ * Caches hovered control rects on enter and invalidates only on resize/scroll settle
+ * so pointermove never forces synchronous layout reads.
  */
 export function PrecisionReticle() {
   const isFine = useSyncExternalStore(subscribeMedia, getIsFinePointer, () => false);
@@ -43,22 +44,62 @@ export function PrecisionReticle() {
     const moveX = gsap.quickTo(node, 'x', { duration: 0.14, ease: 'power3.out' });
     const moveY = gsap.quickTo(node, 'y', { duration: 0.14, ease: 'power3.out' });
 
+    let isVisible = false;
+    let currentTag: string | null = null;
+    let cachedTarget: HTMLElement | null = null;
+    let cachedRect: DOMRect | null = null;
+    let rectDirty = true;
+    let scrollSettleTimer: number | null = null;
+
+    const markDirty = () => {
+      rectDirty = true;
+    };
+
+    const onScroll = () => {
+      rectDirty = true;
+      if (scrollSettleTimer !== null) {
+        window.clearTimeout(scrollSettleTimer);
+      }
+      scrollSettleTimer = window.setTimeout(() => {
+        scrollSettleTimer = null;
+        if (cachedTarget && cachedTarget.isConnected) {
+          cachedRect = cachedTarget.getBoundingClientRect();
+          rectDirty = false;
+        }
+      }, 90);
+    };
+
     const onPointerMove = (event: PointerEvent) => {
-      setVisible(true);
+      if (!isVisible) {
+        isVisible = true;
+        setVisible(true);
+      }
 
       const target = (event.target as Element | null)?.closest(
         '[data-cursor], a, button, [role="button"]',
       ) as HTMLElement | null;
 
       if (target) {
-        const explicitTag = target.getAttribute('data-cursor');
-        const fallbackTag =
-          target.tagName === 'BUTTON' ? 'CLICK' : target.tagName === 'A' ? 'OPEN' : 'LOCK';
-        setHoverTag((explicitTag ?? fallbackTag).toUpperCase());
+        if (target !== cachedTarget) {
+          cachedTarget = target;
+          cachedRect = target.getBoundingClientRect();
+          rectDirty = false;
+          const explicitTag = target.getAttribute('data-cursor');
+          const nextTag = (
+            explicitTag ??
+            (target.tagName === 'BUTTON' ? 'CLICK' : target.tagName === 'A' ? 'OPEN' : 'LOCK')
+          ).toUpperCase();
+          if (nextTag !== currentTag) {
+            currentTag = nextTag;
+            setHoverTag(nextTag);
+          }
+        } else if (rectDirty && scrollSettleTimer === null) {
+          cachedRect = target.getBoundingClientRect();
+          rectDirty = false;
+        }
 
-        const rect = target.getBoundingClientRect();
-        // Only apply subtle magnetic pull on compact controls (never full-width rows!)
-        if (rect.width <= 240 && rect.height <= 100) {
+        const rect = cachedRect;
+        if (rect && rect.width <= 240 && rect.height <= 100) {
           const cx = rect.left + rect.width * 0.5;
           const cy = rect.top + rect.height * 0.5;
           const pullX = Math.max(-14, Math.min(14, (cx - event.clientX) * 0.22));
@@ -70,23 +111,44 @@ export function PrecisionReticle() {
           moveY(event.clientY);
         }
       } else {
-        setHoverTag(null);
+        if (cachedTarget !== null) {
+          cachedTarget = null;
+          cachedRect = null;
+          rectDirty = false;
+        }
+        if (currentTag !== null) {
+          currentTag = null;
+          setHoverTag(null);
+        }
         moveX(event.clientX);
         moveY(event.clientY);
       }
     };
 
     const onPointerLeave = () => {
-      setVisible(false);
-      setHoverTag(null);
+      cachedTarget = null;
+      cachedRect = null;
+      if (isVisible) {
+        isVisible = false;
+        setVisible(false);
+      }
+      if (currentTag !== null) {
+        currentTag = null;
+        setHoverTag(null);
+      }
     };
 
     window.addEventListener('pointermove', onPointerMove, { passive: true });
+    window.addEventListener('resize', markDirty, { passive: true });
+    window.addEventListener('scroll', onScroll, { passive: true });
     document.addEventListener('pointerleave', onPointerLeave);
 
     return () => {
       document.documentElement.classList.remove('reticle-active');
+      if (scrollSettleTimer !== null) window.clearTimeout(scrollSettleTimer);
       window.removeEventListener('pointermove', onPointerMove);
+      window.removeEventListener('resize', markDirty);
+      window.removeEventListener('scroll', onScroll);
       document.removeEventListener('pointerleave', onPointerLeave);
     };
   }, [isFine]);

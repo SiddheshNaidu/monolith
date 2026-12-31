@@ -1,4 +1,4 @@
-const WORDMARK_FONT_TARGET = 'IBM Plex Mono';
+﻿const WORDMARK_FONT_TARGET = 'IBM Plex Mono';
 const WORDMARK_FONT_STACK =
   '"IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace';
 
@@ -15,6 +15,8 @@ export interface WordmarkMaskResult {
  * Supersampled high-res offscreen mask for `SIDDHESH` wordmark (white on black),
  * plus exact per-character UV boundaries measured via `ctx.measureText` so sequential
  * letter-by-letter ASCII reveals stay mathematically accurate across all viewports.
+ * Uses loaded weight `500` (with subtle stroke thickening) so zero extra 600/700 font
+ * downloads are triggered on cold loads.
  */
 export function buildWordmarkMask(
   text: string,
@@ -46,11 +48,11 @@ export function buildWordmarkMask(
   const maxInkWidth = targetWidth * 0.94;
   let fontSize = Math.round(targetHeight * 0.84);
 
-  ctx.font = `700 ${fontSize}px ${WORDMARK_FONT_STACK}`;
+  ctx.font = `500 ${fontSize}px ${WORDMARK_FONT_STACK}`;
   let measured = ctx.measureText(label).width;
   if (measured > maxInkWidth && measured > 0) {
     fontSize = Math.max(36, Math.floor((fontSize * maxInkWidth) / measured));
-    ctx.font = `700 ${fontSize}px ${WORDMARK_FONT_STACK}`;
+    ctx.font = `500 ${fontSize}px ${WORDMARK_FONT_STACK}`;
     measured = ctx.measureText(label).width;
   }
 
@@ -67,8 +69,12 @@ export function buildWordmarkMask(
   }
 
   ctx.fillStyle = '#FFFFFF';
+  ctx.strokeStyle = '#FFFFFF';
+  ctx.lineJoin = 'round';
+  ctx.lineWidth = Math.max(2, Math.round(fontSize * 0.045));
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
+  ctx.strokeText(label, targetWidth * 0.5, targetHeight * 0.53);
   ctx.fillText(label, targetWidth * 0.5, targetHeight * 0.53);
 
   return {
@@ -86,7 +92,7 @@ export async function waitForDisplayFont(timeoutMs: number): Promise<boolean> {
   }
 
   const loadPromise = document.fonts
-    .load(`700 120px "${WORDMARK_FONT_TARGET}"`)
+    .load(`500 120px "${WORDMARK_FONT_TARGET}"`)
     .then((loaded) => loaded.length > 0)
     .catch(() => false);
 

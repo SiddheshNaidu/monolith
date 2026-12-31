@@ -4,6 +4,7 @@ import gsap from 'gsap';
 import { useEffect, useLayoutEffect, useRef } from 'react';
 import { useAudio } from '@/components/audio/AudioProvider';
 import { PRELOADER_CONFIG } from '@/config/ascii-choreography';
+import { markIntroSeen, shouldBypassIntroForDevice } from '@/lib/ascii/quality';
 import type { AsciiEngineController } from '@/lib/ascii/engine';
 import type { AsciiIntroState } from '@/types/ascii';
 
@@ -90,7 +91,7 @@ export function Preloader({
     const prefersReduced = window.matchMedia(
       '(prefers-reduced-motion: reduce)',
     ).matches;
-    if (prefersReduced) return;
+    if (prefersReduced || shouldBypassIntroForDevice(engine.gpuRenderer)) return;
 
     engine.setMode('active');
     engine.setMorph('wordmark', 'wordmark', 0);
@@ -105,7 +106,8 @@ export function Preloader({
       '(prefers-reduced-motion: reduce)',
     ).matches;
 
-    if (prefersReduced) {
+    if (prefersReduced || shouldBypassIntroForDevice(engine?.gpuRenderer)) {
+      markIntroSeen();
       finishedRef.current = true;
       silenceIntroTensionRef.current();
       engineRef.current?.setIntroState(INACTIVE_INTRO);
@@ -170,6 +172,7 @@ export function Preloader({
 
         tl = gsap.timeline({
           onComplete: () => {
+            markIntroSeen();
             finishedRef.current = true;
             silenceIntroTensionRef.current();
             engineRef.current?.setIntroState(INACTIVE_INTRO);

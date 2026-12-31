@@ -1,4 +1,4 @@
-'use client';
+﻿'use client';
 
 import { useEffect, useState, useSyncExternalStore } from 'react';
 import { ASCII_MORPH_LABELS } from '@/lib/ascii/constants';
@@ -6,12 +6,33 @@ import type { AsciiEngineController } from '@/lib/ascii/engine';
 import {
   ASCII_MORPH_IDS,
   type AsciiDebugSnapshot,
+  type AsciiIntroState,
   type AsciiMorphId,
+  type AsciiQualityOverride,
 } from '@/types/ascii';
 
 interface AsciiDebugOverlayProps {
   readonly engine: AsciiEngineController | null;
 }
+
+const TIER_OPTIONS: readonly AsciiQualityOverride[] = [
+  'auto',
+  'high',
+  'balanced',
+  'lite',
+];
+
+const INACTIVE_INTRO: AsciiIntroState = {
+  active: false,
+  wormCrawl: 0,
+  letterReveal: 1,
+  letterBurp: 0,
+  crimsonSweep: 0,
+  blackHole: 0,
+  bhRise: 0,
+  whiteHoleBurst: 0,
+  magnetPull: 0,
+};
 
 const noopSubscribe = () => () => {};
 
@@ -42,6 +63,7 @@ function AsciiDebugOverlayInner({ engine }: AsciiDebugOverlayProps) {
   const [morphTo, setMorphTo] = useState<AsciiMorphId>('wave');
   const [progress, setProgress] = useState(0);
   const [opacity, setOpacity] = useState(1);
+  const [tierOverride, setTierOverride] = useState<AsciiQualityOverride>('auto');
   const [reducedMotionOverride, setReducedMotionOverride] = useState<
     boolean | null
   >(null);
@@ -53,7 +75,7 @@ function AsciiDebugOverlayInner({ engine }: AsciiDebugOverlayProps) {
     if (!enabled || !engine) return;
     const id = window.setInterval(() => {
       setSnapshot(engine.getDebugSnapshot());
-    }, 120);
+    }, 150);
     return () => window.clearInterval(id);
   }, [enabled, engine]);
 
@@ -63,17 +85,27 @@ function AsciiDebugOverlayInner({ engine }: AsciiDebugOverlayProps) {
     setMorphFrom(id);
     setMorphTo(id);
     setProgress(0);
+    engine?.setIntroState(INACTIVE_INTRO);
     engine?.setMorph(id, id, 0);
   };
 
   const handleScrub = (nextProgress: number) => {
     setProgress(nextProgress);
+    engine?.setIntroState(INACTIVE_INTRO);
     engine?.setMorph(morphFrom, morphTo, nextProgress);
   };
 
   const handleOpacity = (nextOpacity: number) => {
     setOpacity(nextOpacity);
     engine?.setOpacity(nextOpacity);
+  };
+
+  const handleTierOverride = (next: AsciiQualityOverride) => {
+    setTierOverride(next);
+    engine?.setQualityOverride(next);
+    if (engine) {
+      setSnapshot(engine.getDebugSnapshot());
+    }
   };
 
   const handleReducedMotion = () => {
@@ -95,14 +127,14 @@ function AsciiDebugOverlayInner({ engine }: AsciiDebugOverlayProps) {
   return (
     <aside
       aria-label="ASCII engine debug overlay"
-      className="pointer-events-auto fixed right-4 bottom-4 z-50 w-[320px] select-none border border-hairline bg-surface p-4 font-mono text-[11px] text-ink"
+      className="pointer-events-auto fixed right-4 bottom-4 z-50 w-[336px] select-none border border-hairline bg-surface p-4 font-mono text-[11px] text-ink"
     >
       <div className="flex items-center justify-between border-b border-hairline pb-2">
         <span className="tracking-[0.08em] text-crimson uppercase">
           DEBUG {'//'} ASCII ENGINE
         </span>
         <span className="text-muted">
-          {snapshot?.backend.toUpperCase() ?? 'INIT'}
+          {snapshot ? `${snapshot.backend.toUpperCase()} / ${snapshot.tier.toUpperCase()}` : 'INIT'}
         </span>
       </div>
 
@@ -118,7 +150,7 @@ function AsciiDebugOverlayInner({ engine }: AsciiDebugOverlayProps) {
           </dd>
         </div>
         <div className="flex justify-between">
-          <dt className="text-muted">GRID</dt>
+          <dt className="text-muted">FBO</dt>
           <dd className="tabular-nums text-ink">
             {snapshot ? `${snapshot.cols}×${snapshot.rows}` : '—'}
           </dd>
@@ -126,10 +158,104 @@ function AsciiDebugOverlayInner({ engine }: AsciiDebugOverlayProps) {
         <div className="flex justify-between">
           <dt className="text-muted">DPR</dt>
           <dd className="tabular-nums text-ink">
-            {snapshot?.dpr.toFixed(1) ?? '—'}
+            {snapshot?.dpr.toFixed(2) ?? '—'}
+          </dd>
+        </div>
+        <div className="flex justify-between">
+          <dt className="text-muted">COMPILE</dt>
+          <dd className="tabular-nums text-ink">
+            {snapshot ? `${snapshot.compileTimeMs.toFixed(1)}ms` : '—'}
+          </dd>
+        </div>
+        <div className="flex justify-between">
+          <dt className="text-muted">STEPS</dt>
+          <dd className="tabular-nums text-ink">
+            {snapshot?.raySteps ?? '—'}
+          </dd>
+        </div>
+        <div className="flex justify-between">
+          <dt className="text-muted">PARALLEL</dt>
+          <dd className={snapshot?.parallelCompile ? 'text-ink' : 'text-muted'}>
+            {snapshot?.parallelCompile ? 'KHR: ON' : 'FALLBACK'}
+          </dd>
+        </div>
+        <div className="flex justify-between">
+          <dt className="text-muted">READY</dt>
+          <dd className="tabular-nums text-ink">
+            {snapshot
+              ? `${snapshot.programs.filter((p) => p.status === 'ready').length}/${snapshot.programs.length}`
+              : '—'}
+          </dd>
+        </div>
+        <div className="col-span-2 flex justify-between gap-2 border-t border-hairline/70 pt-1.5 text-[10px]">
+          <dt className="shrink-0 text-muted">GPU</dt>
+          <dd
+            data-debug-gpu="true"
+            className="truncate text-right text-ink/90"
+            title={snapshot?.gpuRenderer ?? ''}
+          >
+            {snapshot?.gpuRenderer ?? '—'}
           </dd>
         </div>
       </dl>
+
+      {snapshot && snapshot.programs.length > 0 && (
+        <div className="mt-2.5 border-t border-hairline pt-2">
+          <p className="mb-1 text-[10px] tracking-[0.08em] text-muted uppercase">
+            SHADER POOL
+          </p>
+          <div className="grid grid-cols-3 gap-1 text-[9px]">
+            {snapshot.programs.map((p) => (
+              <div
+                key={p.key}
+                className={`flex items-center justify-between border px-1 py-0.5 ${
+                  p.status === 'ready'
+                    ? 'border-hairline text-ink'
+                    : p.status === 'error'
+                      ? 'border-crimson text-crimson'
+                      : 'border-hairline/50 text-muted'
+                }`}
+              >
+                <span className="truncate">{p.key.replace('packet-flow', 'pkt').replace('lab-grid', 'lab').replace('saarthirx', 'srx').replace('wordmark', 'wm')}</span>
+                <span className="ml-1 tabular-nums text-[9px]">
+                  {p.status === 'ready'
+                    ? `${Math.round(p.compileMs)}ms`
+                    : p.status === 'compiling'
+                      ? '…'
+                      : p.status === 'error'
+                        ? '!'
+                        : '·'}
+                </span>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      <div className="mt-3 border-t border-hairline pt-2.5">
+        <p className="mb-1.5 text-[10px] tracking-[0.08em] text-muted uppercase">
+          QUALITY TIER
+        </p>
+        <div className="grid grid-cols-4 gap-1">
+          {TIER_OPTIONS.map((opt) => {
+            const active = tierOverride === opt;
+            return (
+              <button
+                key={opt}
+                type="button"
+                onClick={() => handleTierOverride(opt)}
+                className={`border px-1.5 py-1 text-[10px] uppercase transition-colors ${
+                  active
+                    ? 'border-crimson text-crimson'
+                    : 'border-hairline text-muted hover:border-ink hover:text-ink'
+                }`}
+              >
+                {opt}
+              </button>
+            );
+          })}
+        </div>
+      </div>
 
       <div className="mt-3 border-t border-hairline pt-3">
         <p className="mb-2 text-[10px] tracking-[0.08em] text-muted uppercase">
@@ -165,6 +291,7 @@ function AsciiDebugOverlayInner({ engine }: AsciiDebugOverlayProps) {
               onChange={(e) => {
                 const next = e.target.value as AsciiMorphId;
                 setMorphFrom(next);
+                engine?.setIntroState(INACTIVE_INTRO);
                 engine?.setMorph(next, morphTo, progress);
               }}
               className="mt-1 w-full border border-hairline bg-canvas px-1.5 py-1 text-ink"
@@ -183,6 +310,7 @@ function AsciiDebugOverlayInner({ engine }: AsciiDebugOverlayProps) {
               onChange={(e) => {
                 const next = e.target.value as AsciiMorphId;
                 setMorphTo(next);
+                engine?.setIntroState(INACTIVE_INTRO);
                 engine?.setMorph(morphFrom, next, progress);
               }}
               className="mt-1 w-full border border-hairline bg-canvas px-1.5 py-1 text-ink"
