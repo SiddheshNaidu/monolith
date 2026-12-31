@@ -45,7 +45,7 @@ export function buildWordmarkMask(
   ctx.fillRect(0, 0, targetWidth, targetHeight);
 
   const label = text.toUpperCase();
-  const maxInkWidth = targetWidth * 0.94;
+  const maxInkWidth = targetWidth * 0.96;
   let fontSize = Math.round(targetHeight * 0.84);
 
   ctx.font = `500 ${fontSize}px ${WORDMARK_FONT_STACK}`;
@@ -71,7 +71,7 @@ export function buildWordmarkMask(
   ctx.fillStyle = '#FFFFFF';
   ctx.strokeStyle = '#FFFFFF';
   ctx.lineJoin = 'round';
-  ctx.lineWidth = Math.max(2, Math.round(fontSize * 0.045));
+  ctx.lineWidth = Math.max(2, Math.round(fontSize * 0.028));
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   ctx.strokeText(label, targetWidth * 0.5, targetHeight * 0.53);

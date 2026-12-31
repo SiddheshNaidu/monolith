@@ -583,9 +583,10 @@ uniform sampler2D uWordmark;
 // 08 // High-Res Sculpted SIDDHESH Wordmark (offscreen mask + finite-diff bevel)
 // ---------------------------------------------------------------------------
 vec4 fieldWordmark3D(vec2 uvCell, vec2 cellIdx, float aspect, float t, vec2 ptrOff) {
-  // Leave clean side margins on narrow portrait screens so outer S/H never clip
-  float drawW = aspect < 0.82 ? 0.88 : 0.92;
-  float maskAspect = aspect < 0.82 ? 2.85 : 4.0;
+  // Maximise legibility on narrow portrait screens with open counters and clean margins
+  bool isPortrait = aspect < 0.82;
+  float drawW = isPortrait ? 0.94 : 0.92;
+  float maskAspect = isPortrait ? 2.5 : 4.0;
   float drawH = drawW * (aspect / maskAspect);
 
   vec2 centered = uvCell - 0.5 + ptrOff * 0.015;
@@ -598,7 +599,7 @@ vec4 fieldWordmark3D(vec2 uvCell, vec2 cellIdx, float aspect, float t, vec2 ptrO
     return vec4(0.0);
   }
 
-  vec2 eps = vec2(0.004, 0.016);
+  vec2 eps = isPortrait ? vec2(0.0025, 0.010) : vec2(0.004, 0.016);
   float c = texture(uWordmark, mUv).r;
   float dx = texture(uWordmark, clamp(mUv + vec2(eps.x, 0.0), 0.0, 1.0)).r -
              texture(uWordmark, clamp(mUv - vec2(eps.x, 0.0), 0.0, 1.0)).r;
@@ -609,9 +610,13 @@ vec4 fieldWordmark3D(vec2 uvCell, vec2 cellIdx, float aspect, float t, vec2 ptrO
   vec3 n = normalize(vec3(-dx * 2.5, dy * 2.5, 1.0));
   vec3 lDir = normalize(vec3(0.4 + ptrOff.x * 0.5, 0.5 - ptrOff.y * 0.5, 0.8));
   float shade = clamp(dot(n, lDir), 0.2, 1.0);
-  float shimmer = 0.82 + 0.18 * sin(mUv.x * 12.0 - t * 1.15);
+  float shimmer = isPortrait
+    ? 0.90 + 0.10 * sin(mUv.x * 10.0 - t * 1.0)
+    : 0.82 + 0.18 * sin(mUv.x * 12.0 - t * 1.15);
 
-  float baseLuma = c * (0.42 + shade * 0.46) * shimmer + edge * 0.28;
+  float baseLuma = isPortrait
+    ? c * (0.68 + shade * 0.32) * shimmer + edge * 0.08
+    : c * (0.42 + shade * 0.46) * shimmer + edge * 0.28;
   return vec4(clamp(baseLuma, 0.0, 1.0), 0.0, c, edge);
 }
 
@@ -635,8 +640,9 @@ uniform float uMagnetPull;
 // Returns vec4(luma, crimsonOrHeat, isFg, heatMode)
 // ---------------------------------------------------------------------------
 vec4 sampleWordmarkAt(vec2 uvWorld, float aspect, out vec2 outMaskUv, out float outEdge) {
-  float drawW = aspect < 0.82 ? 0.88 : 0.92;
-  float maskAspect = aspect < 0.82 ? 2.85 : 4.0;
+  bool isPortrait = aspect < 0.82;
+  float drawW = isPortrait ? 0.94 : 0.92;
+  float maskAspect = isPortrait ? 2.5 : 4.0;
   float drawH = drawW * (aspect / maskAspect);
 
   vec2 centered = uvWorld - 0.5;
@@ -650,14 +656,14 @@ vec4 sampleWordmarkAt(vec2 uvWorld, float aspect, out vec2 outMaskUv, out float 
     return vec4(0.0);
   }
 
-  vec2 eps = vec2(0.004, 0.016);
+  vec2 eps = isPortrait ? vec2(0.0025, 0.010) : vec2(0.004, 0.016);
   float c = texture(uWordmark, outMaskUv).r;
   float dx = texture(uWordmark, clamp(outMaskUv + vec2(eps.x, 0.0), 0.0, 1.0)).r -
              texture(uWordmark, clamp(outMaskUv - vec2(eps.x, 0.0), 0.0, 1.0)).r;
   float dy = texture(uWordmark, clamp(outMaskUv + vec2(0.0, eps.y), 0.0, 1.0)).r -
              texture(uWordmark, clamp(outMaskUv - vec2(0.0, eps.y), 0.0, 1.0)).r;
   outEdge = clamp(length(vec2(dx, dy)) * 1.8, 0.0, 1.0);
-  float baseLuma = c * 0.96 + outEdge * 0.34;
+  float baseLuma = isPortrait ? (c + outEdge * 0.10) : (c * 0.96 + outEdge * 0.34);
   return vec4(clamp(baseLuma, 0.0, 1.0), c, 0.0, outEdge);
 }
 
@@ -706,7 +712,7 @@ vec4 evaluateIntro(vec2 p, vec2 uvCell, vec2 cellIdx, float aspect, float t) {
     : vec2(aspect * 0.25, 0.0);                  // Right-of-center Hero crystal on desktop
 
   // Wordmark layout width matches sampleWordmarkAt exactly
-  float drawW = isPortrait ? 0.88 : 0.92;
+  float drawW = isPortrait ? 0.94 : 0.92;
   float mobScale = isPortrait ? clamp(aspect * 0.95, 0.42, 0.68) : 1.0;
 
   // Smooth curved trajectory: bottom-right -> up toward navbar -> settle at crystal center

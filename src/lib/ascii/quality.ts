@@ -13,7 +13,7 @@ export const ASCII_QUALITY_PROFILES: Record<AsciiQualityTier, AsciiQualityProfil
     tier: 'high',
     dprCap: 1.75,
     desktopCellPx: 12, // ~8x12px CSS cell target
-    mobileCellPx: 13,
+    mobileCellPx: 8,   // ~60-76 cols on 375-430px so 8-letter ASCII wordmark stays crisp
     rayStepsCrystal: 36,
     rayStepsTerrain: 28,
     rayStepsNexus: 20,
@@ -24,7 +24,7 @@ export const ASCII_QUALITY_PROFILES: Record<AsciiQualityTier, AsciiQualityProfil
     tier: 'balanced',
     dprCap: 1.5,
     desktopCellPx: 15, // ~10x15px CSS cell target
-    mobileCellPx: 18,  // ~60% reduced cell count on mobile vs high
+    mobileCellPx: 9,   // ~60-65 cols on 375-430px (~8 cols/letter for crisp ASCII wordmark)
     rayStepsCrystal: 24,
     rayStepsTerrain: 24,
     rayStepsNexus: 16,
@@ -35,7 +35,7 @@ export const ASCII_QUALITY_PROFILES: Record<AsciiQualityTier, AsciiQualityProfil
     tier: 'lite',
     dprCap: 1,
     desktopCellPx: 18, // ~12x18px CSS cell target
-    mobileCellPx: 22,  // Compact mobile grid
+    mobileCellPx: 10,  // ~54-60 cols on 375-430px so ASCII wordmark remains readable
     rayStepsCrystal: 18,
     rayStepsTerrain: 16,
     rayStepsNexus: 14,

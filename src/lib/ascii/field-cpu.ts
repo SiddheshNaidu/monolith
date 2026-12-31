@@ -199,8 +199,9 @@ export function evaluateFieldCpu(
     default: {
       // Wordmark
       if (!wordmarkAlpha) return { luma: 0, crimson: false };
-      const drawW = 0.92;
-      const drawH = drawW * (aspect / 4);
+      const isPortrait = aspect < 0.82;
+      const drawW = isPortrait ? 0.94 : 0.92;
+      const drawH = drawW * (aspect / (isPortrait ? 2.5 : 4));
       const u = (uvX - 0.5) / drawW + 0.5;
       const v = 0.5 - (uvY - 0.5) / Math.max(drawH, 0.001);
       if (u < 0 || u > 1 || v < 0 || v > 1) return { luma: 0, crimson: false };

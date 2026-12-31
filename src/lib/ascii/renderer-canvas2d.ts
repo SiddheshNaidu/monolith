@@ -9,8 +9,8 @@ import { ASCII_DENSITY_RAMP } from '@/types/ascii';
 
 const MAX_COLS_DESKTOP = 60;
 const MAX_ROWS_DESKTOP = 30;
-const MAX_COLS_MOBILE = 35;
-const MAX_ROWS_MOBILE = 22;
+const MAX_COLS_MOBILE = 56;
+const MAX_ROWS_MOBILE = 40;
 const TARGET_FALLBACK_INTERVAL_MS = 32; // ~30 fps throttle
 
 /**
